@@ -10,7 +10,12 @@ struct SpriteAtlasView: View {
     var bundle: PetBundle?
 
     var body: some View {
-        Group {
+        // 1. 行走行（Row 1 右跑, Row 2 左跑）自身已有左右朝向绘制，禁止镜像以防向左走倒退
+        // 2. 16 方向绝对朝向帧（Row 9 与 Row 10）禁止水平镜像
+        let isNaturallyOrientedRow = model.atlasRow == 1 || model.atlasRow == 2 || model.atlasRow == 9 || model.atlasRow == 10
+        let effectiveScaleX = isNaturallyOrientedRow ? 1.0 : model.facingDirection.scale
+
+        return Group {
             if let atlas = bundle?.atlas {
                 AtlasLayerView(atlas: atlas, semantic: model.semantic, facing: model.facingDirection,
                                row: model.atlasRow, col: model.atlasCol)
@@ -19,7 +24,7 @@ struct SpriteAtlasView: View {
                 Color.clear.frame(width: 60, height: 60)
             }
         }
-        .scaleEffect(x: model.facingDirection.scale, y: 1.0)
+        .scaleEffect(x: effectiveScaleX, y: 1.0)
         .scaleEffect(model.isDocked ? 0.75 : 1.0)
         .opacity(model.isDocked ? 0.9 : 1.0)
     }

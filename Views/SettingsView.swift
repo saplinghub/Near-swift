@@ -337,6 +337,9 @@ struct SettingsView: View {
         storageManager.isSystemAwarenessEnabled = isPetSystemAwarenessEnabled
         storageManager.isPetIntentAwarenessEnabled = isPetIntentAwarenessEnabled
         PetManager.shared.model.isEnabled = isPetEnabled
+        PetManager.shared.model.isSelfAwarenessEnabled = isPetSelfAwarenessEnabled
+        PetManager.shared.model.isSystemAwarenessEnabled = isPetSystemAwarenessEnabled
+        PetManager.shared.model.isIntentAwarenessEnabled = isPetIntentAwarenessEnabled
         PetManager.shared.model.isHealthReminderEnabled = isHealthReminderEnabled
         showSaveFeedback(message: "设置已保存")
     }

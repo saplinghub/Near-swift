@@ -124,6 +124,7 @@ struct RemotePetCommand {
         case "waiting", "wait": return .waiting
         case "review", "thinking": return .review
         case "speaking", "speak", "talk": return .speaking
+        case "lookaround", "looking", "glance", "look": return .lookAround
         case "idle", "rest", "stop": return .idle
         default: return .idle
         }

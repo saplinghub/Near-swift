@@ -17,11 +17,12 @@ enum PetAnimSemantic: String, Codable, CaseIterable, Equatable {
     case failure = "失败"
     case docked = "贴边"
     case lowPower = "低电量"
+    case lookAround = "环视"
 
     /// 旧逻辑中的播放意图（兼容迁移期：哪些语义应当“动起来”）
     var shouldAnimate: Bool {
         switch self {
-        case .speaking, .dragging, .walking, .working, .waiting, .review, .idle, .docked:
+        case .speaking, .dragging, .walking, .working, .waiting, .review, .idle, .docked, .lookAround:
             return true
         case .success, .failure, .lowPower:
             return false // 播完即停/静态帧
@@ -99,7 +100,49 @@ extension PetAnimSemantic {
             return AtlasClip(row: 0)
         case .lowPower:
             return AtlasClip(row: 0, staticFrame: true)
+        case .lookAround:
+            // 环视：默认用 review 行兜底；V2 皮肤由 Director 调度 16 帧完整环视
+            return AtlasClip(row: 8, loop: false)
         }
+    }
+}
+
+// MARK: - 16 方向注视契约（Codex Pet V2 契约，Row 9 & Row 10）
+/// 代表顺时针 16 个方位之一（每格 22.5°）：
+/// Row 9: 000°(上), 022.5°, 045°(右上), 067.5°, 090°(右), 112.5°, 135°(右下), 157.5°
+/// Row 10: 180°(下), 202.5°, 225°(左下), 247.5°, 270°(左), 292.5°, 315°(左上), 337.5°
+struct PetLookDirection: Equatable {
+    let index: Int // 0..<16
+    let row: Int
+    let col: Int
+    let angleDegrees: Double
+
+    init(index: Int) {
+        let safeIndex = ((index % 16) + 16) % 16
+        self.index = safeIndex
+        if safeIndex < 8 {
+            self.row = 9
+            self.col = safeIndex
+        } else {
+            self.row = 10
+            self.col = safeIndex - 8
+        }
+        self.angleDegrees = Double(safeIndex) * 22.5
+    }
+
+    /// 从屏幕向量 (dx, dy) 计算注视方位（dx: 向右为正，dy: 向上为正）
+    static func from(dx: CGFloat, dy: CGFloat) -> PetLookDirection {
+        var rad = atan2(Double(dx), Double(dy))
+        if rad < 0 { rad += 2.0 * .pi }
+        let deg = rad * 180.0 / .pi
+        let index = Int((deg + 11.25) / 22.5) % 16
+        return PetLookDirection(index: index)
+    }
+
+    /// 完整 16 方向环视帧序列（顺时针转一圈）
+    static let fullCircleFrames: [(row: Int, col: Int)] = (0..<16).map { idx in
+        let dir = PetLookDirection(index: idx)
+        return (dir.row, dir.col)
     }
 }
 
@@ -136,8 +179,8 @@ struct SpriteAtlas {
         self.cellHeight = image.height / rows
     }
 
-    /// 兼容 codex 生态加载（8 列；行数可配，默认 9）
-    static func load(from url: URL, rows: Int = PetAtlasRows.standardRows) throws -> SpriteAtlas {
+    /// 兼容 codex 生态加载（8 列；行数自适应，默认标准 9 行，社区 v2 为 11 行）
+    static func load(from url: URL, rows: Int? = nil) throws -> SpriteAtlas {
         guard
             let source = CGImageSourceCreateWithURL(url as CFURL, nil),
             CGImageSourceGetCount(source) > 0,
@@ -149,11 +192,20 @@ struct SpriteAtlas {
             throw SpriteAtlasError.unreadable(url)
         }
 
-        guard width % PetAtlasRows.standardCols == 0, height % rows == 0 else {
-            throw SpriteAtlasError.invalidDimensions(url, width: width, height: height, rows: rows)
+        let resolvedRows: Int
+        if let specified = rows, specified > 0, height % specified == 0 {
+            resolvedRows = specified
+        } else if height % 208 == 0 {
+            resolvedRows = height / 208
+        } else {
+            resolvedRows = rows ?? PetAtlasRows.standardRows
         }
 
-        return SpriteAtlas(image: image, columns: PetAtlasRows.standardCols, rows: rows)
+        guard width % PetAtlasRows.standardCols == 0, height % resolvedRows == 0 else {
+            throw SpriteAtlasError.invalidDimensions(url, width: width, height: height, rows: resolvedRows)
+        }
+
+        return SpriteAtlas(image: image, columns: PetAtlasRows.standardCols, rows: resolvedRows)
     }
 
     /// 取某一帧（每次裁剪，适合低频/视图绘制；高频用 frame(row:column:) 走缓存）。

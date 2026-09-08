@@ -15,7 +15,6 @@ struct PetContentView: View {
             }
         }
         .frame(width: 60, height: 60)
-        .scaleEffect(x: model.facingDirection.scale, y: 1.0)
         .scaleEffect(model.isDocked ? 0.75 : 1.0)
         .opacity(model.isDocked ? 0.9 : 1.0)
     }

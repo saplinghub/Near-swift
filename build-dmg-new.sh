@@ -62,9 +62,15 @@ if [ -d "Resources" ]; then
     cp -R "Resources/." "$APP_BUNDLE/Contents/Resources/"
 fi
 
-if [ ! -d "$APP_BUNDLE/Contents/Resources/icons" ] || [ ! -d "$APP_BUNDLE/Contents/Resources/lottie" ]; then
-    echo "❌ Error: Required resources missing (icons/lottie) in app bundle"
+# 校验关键资源目录存在（icons 为状态栏图标；Pets 为桌宠皮肤包）。
+# 注：lottie 已随桌宠纯社区化移除，不再要求。
+if [ ! -d "$APP_BUNDLE/Contents/Resources/icons" ]; then
+    echo "❌ Error: Required resources missing (icons) in app bundle"
     exit 1
+fi
+
+if [ ! -d "$APP_BUNDLE/Contents/Resources/Pets" ]; then
+    echo "⚠️  Warning: 未找到 Pets 资源目录（桌宠皮肤），跳过（可能使用外部皮肤）"
 fi
 
 # 5. Create Info.plist (添加更多键，让 macOS 更好识别)
@@ -85,9 +91,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+    <string>1.2</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>3</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon.icns</string>   <!-- 如果有图标，放进 Contents/Resources/ -->
     <key>LSMinimumSystemVersion</key>

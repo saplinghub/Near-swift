@@ -29,7 +29,7 @@ let package = Package(
             ],
             resources: [
                 .process("Resources/icons"),
-                .process("Resources/Pets")
+                .copy("Resources/Pets")
             ]
         )
     ]

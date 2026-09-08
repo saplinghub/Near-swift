@@ -19,6 +19,10 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
     private var intentMonitor: UserIntentMonitor?
     private var isDragging: Bool = false
     
+    // 鼠标全局注视监听 (V2 契约)
+    private var mouseMonitor: Any?
+    private var lastMouseMoveTime: TimeInterval = 0
+    
     // 操作意图追踪
     private var lastIntentAppName: String = ""
     private var lastIntentTime: Date = .distantPast
@@ -221,7 +225,13 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         self.petBundle = PetLibrary.resolveBundle(petID: model.petSkinID)
         model.semantic = .idle
         model.atlasRow = 0
-        model.atlasCol = 0
+        model.lastWalkTime = Date() // 启动时初始化漫步时间戳，进入初始绝对静默期
+        // 同步用户持久化设置
+        let ud = UserDefaults.standard
+        model.isEnabled = ud.object(forKey: "isPetEnabled") as? Bool ?? true
+        model.isSelfAwarenessEnabled = ud.object(forKey: "isPetSelfAwarenessEnabled") as? Bool ?? true
+        model.isSystemAwarenessEnabled = ud.object(forKey: "isSystemAwarenessEnabled") as? Bool ?? true
+        model.isIntentAwarenessEnabled = ud.object(forKey: "isPetIntentAwarenessEnabled") as? Bool ?? true
 
         let petWindow = PetWindow(contentRect: initialRect, model: model, bundle: petBundle)
         petWindow.delegate = self
@@ -239,9 +249,15 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         
         // 雪碧图皮肤：由 director 驱动帧
         let director = PetDirector(model: model)
+        director.supportsLookDirections = (self.petBundle?.atlas?.rows ?? 0) >= 11
         self.director = director
         director.attachAtlas()
         director.interrupt(.idle, reason: "showPet")
+        
+        // 若当前形象支持 V2 16 方向注视，启动鼠标全局轻量跟踪
+        if director.supportsLookDirections {
+            startMouseTracking()
+        }
         
         // 启动本地命令通道（供 PI Hook / 脚本调用）
         startCommandServer()
@@ -289,6 +305,12 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
                 if let msg = command.message, !msg.isEmpty {
                     self.saySomething(text: msg, type: .fun, preserveAction: true)
                 }
+            case .lookAround:
+                self.director?.interrupt(.lookAround, reason: "remote", ttl: 2.0)
+                let msg = command.message?.nilIfEmpty ?? self.petLine(for: .lookAround)
+                if let msg = msg {
+                    self.saySomething(text: msg, type: self.petMessageType(for: .lookAround), preserveAction: true)
+                }
             default:
                 // 闲置/贴边/低电量/行走/拖拽等：仅当有台词时说话
                 if let msg = command.message, !msg.isEmpty {
@@ -318,6 +340,8 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
             return ["奴才在呢，陛下请讲~"].randomElement()
         case .idle:
             return ["奴才随时听候差遣"].randomElement()
+        case .lookAround:
+            return ["奴才四下巡视，未见异样。", "四处瞧瞧，陛下可有新吩咐？", "奴才环顾一圈，一切太平~"].randomElement()
         default:
             return nil
         }
@@ -329,7 +353,30 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         case .success: return .fun
         case .failure: return .system
         case .working, .waiting, .review: return .system
-        case .speaking, .idle, .docked, .lowPower, .walking, .dragging: return .fun
+        case .speaking, .idle, .docked, .lowPower, .walking, .dragging, .lookAround: return .fun
+        }
+    }
+
+    // MARK: - V2 鼠标全局注视追踪
+
+    private func startMouseTracking() {
+        guard mouseMonitor == nil else { return }
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+            guard let self = self else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - self.lastMouseMoveTime >= 0.03 else { return }
+            self.lastMouseMoveTime = now
+
+            guard let window = self.petWindow, let director = self.director, director.supportsLookDirections else { return }
+            let mouseLocation = NSEvent.mouseLocation
+            director.lookAtPoint(mouseLocation, petFrame: window.frame)
+        }
+    }
+
+    private func stopMouseTracking() {
+        if let monitor = mouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            mouseMonitor = nil
         }
     }
 
@@ -362,6 +409,17 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
     
     // 暴露此方法，让 Window 在移动时主动通知
     func handleWindowMoved() {
+        // 若正在程序自动漫步中，仅同步气泡位置，绝不能误判为用户拖拽
+        if model.state == .walking {
+            if let petFrame = petWindow?.frame {
+                bubbleWindow?.updateSizeAndPosition(relativeTo: petFrame)
+            }
+            return
+        }
+
+        // 只有鼠标真正按下拖动时，才进入拖拽逻辑
+        guard NSEvent.pressedMouseButtons != 0 else { return }
+
         // 拖拽中激活动画
         self.isDragging = true
         model.isDragging = true
@@ -807,56 +865,108 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
     
     private func handleSelfAwareness() {
         guard model.isSelfAwarenessEnabled else { return } // 开关检查
-        guard model.state == .idle || model.state == .walking else { return }
+        // 贴边时老老实实待在边缘，不触发散步
+        guard !model.isDocked && model.state == .idle else { return }
         // 表达性动作（忙碌/成功/失败等）展示期间不随机散步，避免打断
         if isExpressiveSemantic(model.semantic) { return }
+        // 当用户正通过鼠标与桌宠进行眼神注视互动时，不突兀散步
+        if let director = director, director.isLookingAtCursor { return }
+
         let now = Date()
-        if model.state == .idle && now.timeIntervalSince(model.lastWalkTime) > 30.0 {
-            if Double.random(in: 0...1) < 0.03 {
-                startRandomWalk()
-            }
+        let elapsed = now.timeIntervalSince(model.lastWalkTime)
+
+        // 自适应阶梯静默陪伴算法：
+        // 1. 专注静默期 (0 ~ 180s / 0 ~ 3min): 绝对静止，不打扰用户专心工作
+        guard elapsed >= 180.0 else { return }
+
+        // 2. 阶梯爬升触发概率 (handleSelfAwareness 每秒被调用一次):
+        let triggerProbability: Double
+        if elapsed < 270.0 {
+            // 3.0 ~ 4.5 分钟: 极低触发概率 (0.3%/s，此区间内触发几率约 23%)
+            triggerProbability = 0.003
+        } else if elapsed < 390.0 {
+            // 4.5 ~ 6.5 分钟: 低触发概率 (0.8%/s，此区间内触发几率约 62%)
+            triggerProbability = 0.008
+        } else if elapsed < 480.0 {
+            // 6.5 ~ 8.0 分钟: 中等触发概率 (2.0%/s)
+            triggerProbability = 0.02
+        } else {
+            // > 8.0 分钟: 饱和平滑保底 (5.0%/s)
+            triggerProbability = 0.05
+        }
+
+        if Double.random(in: 0...1) < triggerProbability {
+            startRandomWalk()
         }
     }
 
     /// 是否属于“表达性动作”（展示期间应避免被低频 ambient 打断）
     private func isExpressiveSemantic(_ semantic: PetAnimSemantic) -> Bool {
         switch semantic {
-        case .working, .waiting, .review, .success, .failure, .speaking: return true
+        case .working, .waiting, .review, .success, .failure, .speaking, .lookAround: return true
         case .idle, .walking, .dragging, .docked, .lowPower: return false
         }
     }
     
     private func startRandomWalk() {
         guard let window = petWindow, let screen = window.screen else { return }
+        guard !model.isDocked, model.state == .idle else { return }
+
         let s = screen.visibleFrame
-        let margin: CGFloat = 150.0
-        let targetX = CGFloat.random(in: (s.minX + margin)...(s.maxX - margin))
-        let targetY = CGFloat.random(in: (s.minY + margin)...(s.maxY - margin))
-        let target = CGPoint(x: targetX - window.frame.width/2, y: targetY - window.frame.height/2)
-        let dx = target.x - window.frame.origin.x
+        let edgePadding: CGFloat = 120.0 // 远离边缘安全区，防止意外吸附
+        let minX = s.minX + edgePadding
+        let maxX = s.maxX - edgePadding
+        let minY = s.minY + edgePadding
+        let maxY = s.maxY - edgePadding
+        guard minX < maxX, minY < maxY else { return }
+
+        let currentPos = window.frame.origin
+        // 限制单次最大踱步距离为 50 ~ 100 点（小步踱步，优雅悠闲，绝不满屏乱窜）
+        let walkDistance = CGFloat.random(in: 50.0...100.0)
+        let goLeft = Bool.random()
+        var deltaX = (goLeft ? -1.0 : 1.0) * walkDistance
+        let deltaY = CGFloat.random(in: -15.0...15.0) // 主要是左右微调，上下微幅轻移
+
+        var targetX = currentPos.x + deltaX
+        var targetY = currentPos.y + deltaY
+
+        // 碰壁保护：如果超出安全区，反向走回安全区内
+        if targetX < minX {
+            targetX = min(maxX, currentPos.x + walkDistance)
+            deltaX = targetX - currentPos.x
+        } else if targetX > maxX {
+            targetX = max(minX, currentPos.x - walkDistance)
+            deltaX = targetX - currentPos.x
+        }
+        targetY = max(minY, min(maxY, targetY))
+
+        let target = CGPoint(x: targetX, y: targetY)
+        let dx = target.x - currentPos.x
+        let dy = target.y - currentPos.y
+        let actualDist = hypot(dx, dy)
+        guard actualDist >= 20.0 else { return }
+
+        // 设置移动朝向：向左还是向右
         model.facingDirection = dx < 0 ? .left : .right
         model.state = .walking
         model.walkTarget = target
         director?.interrupt(.walking, reason: "walkStarted")
         refreshAnimationState(reason: "walkStarted")
 
-        // 彻底废弃 Timer 步进，改用 Core Animation (NSAnimationContext) 驱动
+        let targetFrame = NSRect(origin: target, size: window.frame.size)
+        // 恒定优雅步速（28 pts/s），小碎步悠闲踱步，时长严格按实际距离计算
+        let speed: CGFloat = 28.0
+        let duration = actualDist / speed
+
         NSAnimationContext.runAnimationGroup({ context in
-            let dx = target.x - window.frame.origin.x
-            let dy = target.y - window.frame.origin.y
-            let dist = hypot(dx, dy)
-            
-            // 保持约 10-20 pts/s 的优雅速度
-            context.duration = dist / 15.0
+            context.duration = duration
             context.timingFunction = CAMediaTimingFunction(name: .linear)
-            
-            window.animator().setFrameOrigin(target)
+            window.animator().setFrame(targetFrame, display: true)
         }, completionHandler: { [weak self] in
-            // 动画结束后校验是否由于“抓取”导致的已停止
-            guard self?.model.state == .walking else { return }
-            self?.stopWalking()
+            guard let self = self, self.model.state == .walking else { return }
+            self.stopWalking()
             if Double.random(in: 0...1) > 0.6 {
-                self?.notify(self?.randomQuotes.randomElement() ?? "散步真开心~", level: .normal, type: .fun)
+                self.notify(self.randomQuotes.randomElement() ?? "散步真开心~", level: .normal, type: .fun)
             }
         })
     }
@@ -960,6 +1070,7 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
     
     func hidePet() {
         invalidateAllTimers()
+        stopMouseTracking()
         director?.suspend()
         director = nil
         PetCommandServer.shared.onCommand = nil

@@ -9,18 +9,20 @@ struct PetManifest: Codable, Equatable, Identifiable {
     var description: String?
     var spritesheetPath: String?   // 相对文件名，默认 spritesheet.webp
     var atlasRows: Int?            // 默认 9（codex 标准）；社区 v2 为 11
+    var spriteVersionNumber: Int?  // 社区 v1 / v2 版本号
 
     enum CodingKeys: String, CodingKey {
-        case id, displayName, description, spritesheetPath, atlasRows
+        case id, displayName, description, spritesheetPath, atlasRows, spriteVersionNumber
     }
 
     init(id: String, displayName: String, description: String? = nil,
-         spritesheetPath: String? = nil, atlasRows: Int? = nil) {
+         spritesheetPath: String? = nil, atlasRows: Int? = nil, spriteVersionNumber: Int? = nil) {
         self.id = id
         self.displayName = displayName
         self.description = description
         self.spritesheetPath = spritesheetPath
         self.atlasRows = atlasRows
+        self.spriteVersionNumber = spriteVersionNumber
     }
 
     init(from decoder: Decoder) throws {
@@ -30,13 +32,27 @@ struct PetManifest: Codable, Equatable, Identifiable {
         self.description = try c.decodeIfPresent(String.self, forKey: .description)
         self.spritesheetPath = try c.decodeIfPresent(String.self, forKey: .spritesheetPath)
         self.atlasRows = try c.decodeIfPresent(Int.self, forKey: .atlasRows)
+        self.spriteVersionNumber = try c.decodeIfPresent(Int.self, forKey: .spriteVersionNumber)
+        if self.atlasRows == nil && self.spriteVersionNumber == 2 {
+            self.atlasRows = 11
+        }
     }
 
-    /// 内置默认宠物（仓库 Resources/Pets 中的独角兽）
+    /// 内置默认宠物（独角兽）
     static let builtinStarcorn = PetManifest(
         id: "starcorn",
         displayName: "独角兽",
         description: "内置社区宠物 (OpenPets Starcorn, MIT)"
+    )
+
+    /// 内置社区宠物（罗小黑）
+    static let builtinLuoXiaohei = PetManifest(
+        id: "luo-xiaohei--legeling",
+        displayName: "罗小黑",
+        description: "黑发绿眼小黑尾巴的 Q 版森林伙伴 (Codex 社区 v2)",
+        spritesheetPath: "spritesheet.webp",
+        atlasRows: 11,
+        spriteVersionNumber: 2
     )
 }
 
@@ -117,6 +133,7 @@ struct PetLibrary {
         }
 
         append(.builtinStarcorn)
+        append(.builtinLuoXiaohei)
 
         var scanDirs: [URL] = [installedDirectory, codexPetsDirectory]
         if let bundled = bundledPetsDirectory {
