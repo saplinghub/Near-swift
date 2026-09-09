@@ -10,7 +10,7 @@ class ClipboardHistoryModalPanel: NSPanel {
     
     private init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 380, height: 480),
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 520),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -32,8 +32,8 @@ class ClipboardHistoryModalPanel: NSPanel {
     
     func showNearPet(petFrame: NSRect) {
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let w: CGFloat = 380
-        let h: CGFloat = 480
+        let w: CGFloat = 420
+        let h: CGFloat = 520
         
         var targetX = petFrame.midX - w / 2
         var targetY = petFrame.maxY + 15
@@ -61,7 +61,7 @@ class ClipboardHistoryModalPanel: NSPanel {
         
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
             guard let self = self, self.isVisible else { return event }
-            if event.type == .keyDown && event.keyCode == 53 { // ESC
+            if event.type == .keyDown && event.keyCode == 53 { // ESC 键取消退出
                 self.dismissPanel()
                 return nil
             }
@@ -92,158 +92,409 @@ class ClipboardHistoryModalPanel: NSPanel {
     }
 }
 
-/// 完整矩形视图
+/// 分类标签
+enum ModalFilterTab: String, CaseIterable {
+    case all = "全部"
+    case drop = "暂存中转"
+    case clipboard = "剪贴板"
+    case pinned = "常用置顶"
+}
+
+/// 完整毛玻璃现代弹窗视图
 struct ClipboardHistoryModalView: View {
     @ObservedObject var clipboardMgr = ClipboardManager.shared
     @ObservedObject var dropMgr = DropStationManager.shared
+    
     @State private var searchText: String = ""
+    @State private var selectedTab: ModalFilterTab = .all
+    @State private var hoveredRowId: String? = nil
     
+    // 过滤中转数据
     var filteredDrop: [DropStationItem] {
+        if selectedTab == .clipboard || selectedTab == .pinned { return [] }
         if searchText.isEmpty { return dropMgr.items }
-        return dropMgr.items.filter { $0.title.localizedCaseInsensitiveContains(searchText) }
-    }
-    
-    var filteredClipboard: [ClipboardHistoryItem] {
-        if searchText.isEmpty { return clipboardMgr.history }
-        return clipboardMgr.history.filter {
-            $0.previewTitle.localizedCaseInsensitiveContains(searchText) ||
+        return dropMgr.items.filter {
+            $0.title.localizedCaseInsensitiveContains(searchText) ||
             ($0.textContent?.localizedCaseInsensitiveContains(searchText) ?? false)
         }
     }
     
+    // 过滤剪贴板数据
+    var filteredClipboard: [ClipboardHistoryItem] {
+        if selectedTab == .drop { return [] }
+        var list = clipboardMgr.history
+        if selectedTab == .pinned {
+            list = list.filter { $0.isPinned }
+        }
+        if !searchText.isEmpty {
+            list = list.filter {
+                $0.previewTitle.localizedCaseInsensitiveContains(searchText) ||
+                ($0.textContent?.localizedCaseInsensitiveContains(searchText) ?? false)
+            }
+        }
+        return list
+    }
+    
+    var totalCount: Int {
+        filteredDrop.count + filteredClipboard.count
+    }
+    
     var body: some View {
         VStack(spacing: 0) {
-            // 顶部搜索栏与标题
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
-                    .font(.system(size: 13))
-                
-                TextField("搜索剪贴历史与文书...", text: $searchText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                
-                if !searchText.isEmpty {
-                    Button(action: { searchText = "" }) {
+            // MARK: - 顶部标题与快速搜索栏
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    // 渐变图标
+                    ZStack {
+                        Circle()
+                            .fill(LinearGradient(colors: [.nearPrimary, .nearSecondary], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 26, height: 26)
+                        Image(systemName: "tray.full.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                    
+                    Text("随行文书阁")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.primary)
+                    
+                    Text("剪贴历史 & 中转站")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                    
+                    Spacer()
+                    
+                    // 关闭按钮
+                    Button(action: {
+                        ClipboardHistoryModalPanel.shared.dismissPanel()
+                    }) {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.secondary)
-                            .font(.system(size: 12))
+                            .font(.system(size: 16))
+                            .foregroundColor(.secondary.opacity(0.6))
                     }
                     .buttonStyle(.plain)
                 }
                 
-                Spacer()
-                
-                Button(action: {
-                    ClipboardHistoryModalPanel.shared.dismissPanel()
-                }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(.gray.opacity(0.6))
-                        .font(.system(size: 15))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(12)
-            .background(Color(NSColor.controlBackgroundColor).opacity(0.6))
-            
-            Divider()
-            
-            // 列表内容
-            ScrollView {
-                LazyVStack(spacing: 6) {
-                    if !filteredDrop.isEmpty {
-                        HStack {
-                            Text("临时中转 (\(filteredDrop.count))")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(.orange)
-                            Spacer()
-                            Button("清空中转") {
-                                dropMgr.clearAll()
-                            }
-                            .font(.system(size: 10))
-                            .buttonStyle(.plain)
-                            .foregroundColor(.secondary)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.top, 8)
-                        
-                        ForEach(filteredDrop) { item in
-                            ModalDropItemRow(item: item)
-                        }
-                        
-                        Divider().padding(.vertical, 4)
-                    }
+                // 搜索框
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.secondary)
+                        .font(.system(size: 12))
                     
-                    HStack {
-                        Text("剪贴板历史 (\(filteredClipboard.count))")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(.nearPrimary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4)
+                    TextField("检索文本、图片与中转文件...", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
                     
-                    if filteredClipboard.isEmpty && filteredDrop.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "doc.text.magnifyingglass")
-                                .font(.system(size: 28))
-                                .foregroundColor(.secondary.opacity(0.4))
-                            Text("未找到相关文书记录")
-                                .font(.system(size: 12))
+                    if !searchText.isEmpty {
+                        Button(action: { searchText = "" }) {
+                            Image(systemName: "xmark.circle.fill")
                                 .foregroundColor(.secondary)
+                                .font(.system(size: 12))
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 40)
-                    } else {
-                        ForEach(filteredClipboard) { item in
-                            ModalClipboardItemRow(item: item)
-                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color(NSColor.controlBackgroundColor).opacity(0.5))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(Color.primary.opacity(0.08), lineWidth: 0.8)
+                        )
+                )
+                
+                // 分类切换胶囊 Tab
+                HStack(spacing: 6) {
+                    ForEach(ModalFilterTab.allCases, id: \.self) { tab in
+                        Button(action: {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) {
+                                selectedTab = tab
+                            }
+                        }) {
+                            Text(tab.rawValue)
+                                .font(.system(size: 11, weight: selectedTab == tab ? .semibold : .regular))
+                                .foregroundColor(selectedTab == tab ? .white : .secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(selectedTab == tab ? Color.nearPrimary : Color.clear)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                    
+                    // 批量清空按钮
+                    if !dropMgr.items.isEmpty && (selectedTab == .all || selectedTab == .drop) {
+                        Button(action: {
+                            dropMgr.clearAll()
+                        }) {
+                            HStack(spacing: 3) {
+                                Image(systemName: "trash")
+                                Text("清空中转")
+                            }
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+            
+            Divider().opacity(0.4)
+            
+            // MARK: - 滚动内容列表
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    // 1. 中转站板块
+                    if !filteredDrop.isEmpty {
+                        HStack {
+                            Label("暂存文书 (\(filteredDrop.count))", systemImage: "arrow.down.doc.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.orange)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.top, 4)
+                        
+                        ForEach(filteredDrop) { item in
+                            ModalDropCardRow(
+                                item: item,
+                                isHovered: hoveredRowId == "drop_\(item.id.uuidString)",
+                                onHover: { h in
+                                    hoveredRowId = h ? "drop_\(item.id.uuidString)" : nil
+                                }
+                            )
+                        }
+                    }
+                    
+                    // 2. 剪贴板历史板块
+                    if !filteredClipboard.isEmpty {
+                        HStack {
+                            Label("剪贴历史 (\(filteredClipboard.count))", systemImage: "clock.arrow.circlepath")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.nearPrimary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.top, filteredDrop.isEmpty ? 4 : 8)
+                        
+                        ForEach(filteredClipboard) { item in
+                            ModalClipboardCardRow(
+                                item: item,
+                                isHovered: hoveredRowId == "clip_\(item.id.uuidString)",
+                                onHover: { h in
+                                    hoveredRowId = h ? "clip_\(item.id.uuidString)" : nil
+                                }
+                            )
+                        }
+                    }
+                    
+                    // 3. 空态展示
+                    if filteredDrop.isEmpty && filteredClipboard.isEmpty {
+                        VStack(spacing: 12) {
+                            Image(systemName: "doc.text.magnifyingglass")
+                                .font(.system(size: 34))
+                                .foregroundColor(.secondary.opacity(0.35))
+                            
+                            Text(searchText.isEmpty ? "暂无文书记录\n拖放文件到桌宠身上或在其他地方复制即可收录" : "未找到匹配的文书")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
+                                .lineSpacing(3)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 60)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+            
+            Divider().opacity(0.4)
+            
+            // MARK: - 底部快捷操作与辅助信息
+            HStack {
+                Text("共 \(totalCount) 项文书")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                
+                Spacer()
+                
+                HStack(spacing: 12) {
+                    Text("单击复制/打开")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary.opacity(0.8))
+                    
+                    Text("ESC 或点击外部退出")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary.opacity(0.8))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color(NSColor.controlBackgroundColor).opacity(0.2))
         }
-        .frame(width: 380, height: 480)
+        .frame(width: 420, height: 520)
         .background(
             ZStack {
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(.ultraThinMaterial)
-                    .shadow(color: .black.opacity(0.2), radius: 14, y: 6)
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(Color.white.opacity(0.35), lineWidth: 1)
+                // 系统原生高质量磨砂毛玻璃
+                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                
+                // 优雅双层微边框与极轻微渐变光晕
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.28), Color.white.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
             }
         )
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .shadow(color: Color.black.opacity(0.24), radius: 24, x: 0, y: 10)
     }
 }
 
-struct ModalDropItemRow: View {
+// MARK: - 现代化中转站卡片行
+struct ModalDropCardRow: View {
     let item: DropStationItem
+    let isHovered: Bool
+    var onHover: (Bool) -> Void
+    
     @ObservedObject var dropMgr = DropStationManager.shared
     
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: item.isImage ? "photo.fill" : (item.fileURL != nil ? "doc.fill" : "text.quote"))
-                .font(.system(size: 13))
-                .foregroundColor(.orange)
+        HStack(spacing: 10) {
+            // 图标 / 缩略图
+            ZStack {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.orange.opacity(0.15))
+                    .frame(width: 36, height: 36)
+                
+                if item.isImage, let url = item.fileURL, let img = NSImage(contentsOf: url) {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 36, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else if item.fileURL != nil {
+                    Image(systemName: "doc.fill")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.orange)
+                } else {
+                    Image(systemName: "text.quote")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(.orange)
+                }
+            }
             
-            Text(item.title)
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
+            // 文本信息
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                
+                if let url = item.fileURL {
+                    Text(url.path)
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                } else if let text = item.textContent {
+                    Text(text)
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+            }
             
             Spacer()
             
-            Button(action: {
-                dropMgr.removeItem(id: item.id)
-            }) {
-                Image(systemName: "trash")
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+            // 悬停常用操作栏
+            if isHovered {
+                HStack(spacing: 6) {
+                    if item.isImage, let url = item.fileURL {
+                        Button(action: {
+                            ClipboardHistoryModalPanel.shared.dismissPanel()
+                            ImageQuickLookPanel.shared.show(imagePath: url.path)
+                        }) {
+                            Image(systemName: "eye.fill")
+                                .font(.system(size: 11))
+                                .foregroundColor(.primary)
+                                .padding(5)
+                                .background(Circle().fill(Color.primary.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("快速大图预览")
+                    }
+                    
+                    if let text = item.textContent {
+                        Button(action: {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(text, forType: .string)
+                            NotificationManager.shared.post(NearNotification(message: "已为陛下誊抄墨宝！📋", type: .fun, autoDismissDelay: 2.0))
+                        }) {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 11))
+                                .foregroundColor(.primary)
+                                .padding(5)
+                                .background(Circle().fill(Color.primary.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("复制文本")
+                    } else if let url = item.fileURL {
+                        Button(action: {
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        }) {
+                            Image(systemName: "folder")
+                                .font(.system(size: 11))
+                                .foregroundColor(.primary)
+                                .padding(5)
+                                .background(Circle().fill(Color.primary.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("在访达中定位")
+                    }
+                    
+                    Button(action: {
+                        dropMgr.removeItem(id: item.id)
+                    }) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11))
+                            .foregroundColor(.nearHoverRed)
+                            .padding(5)
+                            .background(Circle().fill(Color.red.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("从中转站移除")
+                }
+            } else {
+                Text(timeAgo(date: item.addedAt))
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary.opacity(0.6))
             }
-            .buttonStyle(.plain)
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.12)))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(isHovered ? Color.orange.opacity(0.1) : Color(NSColor.controlBackgroundColor).opacity(0.35))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(isHovered ? Color.orange.opacity(0.4) : Color.clear, lineWidth: 1)
+        )
+        .contentShape(Rectangle())
+        .onHover { h in onHover(h) }
         .onTapGesture {
             ClipboardHistoryModalPanel.shared.dismissPanel()
             if let url = item.fileURL {
@@ -251,61 +502,177 @@ struct ModalDropItemRow: View {
             } else if let text = item.textContent {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
-                NotificationManager.shared.post(NearNotification(message: "已为陛下誊抄墨宝！", type: .fun, autoDismissDelay: 2.0))
+                NotificationManager.shared.post(NearNotification(message: "已为陛下誊抄墨宝！📋", type: .fun, autoDismissDelay: 2.0))
             }
         }
     }
+    
+    private func timeAgo(date: Date) -> String {
+        let diff = Date().timeIntervalSince(date)
+        if diff < 60 { return "刚刚" }
+        if diff < 3600 { return "\(Int(diff / 60))分钟前" }
+        if diff < 86400 { return "\(Int(diff / 3600))小时前" }
+        return "\(Int(diff / 86400))天前"
+    }
 }
 
-struct ModalClipboardItemRow: View {
+// MARK: - 现代化剪贴板卡片行
+struct ModalClipboardCardRow: View {
     let item: ClipboardHistoryItem
+    let isHovered: Bool
+    var onHover: (Bool) -> Void
+    
     @ObservedObject var clipboardMgr = ClipboardManager.shared
     
     var body: some View {
-        HStack(spacing: 8) {
-            Group {
+        HStack(spacing: 10) {
+            // 类型图标 / 缩略图
+            ZStack {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(typeBgColor.opacity(0.15))
+                    .frame(width: 36, height: 36)
+                
                 switch item.type {
                 case .text:
-                    Image(systemName: "text.alignleft")
-                        .font(.system(size: 12))
+                    Image(systemName: "text.quote")
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.blue)
                 case .image:
                     if let path = item.imageCachePath, let nsImg = NSImage(contentsOfFile: path) {
                         Image(nsImage: nsImg)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 22, height: 22)
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .frame(width: 36, height: 36)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
                     } else {
-                        Image(systemName: "photo").foregroundColor(.purple)
+                        Image(systemName: "photo.fill")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(.purple)
                     }
                 case .file:
-                    Image(systemName: "doc.text").foregroundColor(.green)
+                    Image(systemName: "doc.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.green)
                 }
             }
-            .frame(width: 22, height: 22)
             
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.previewTitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
+            // 标题与副标题
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 4) {
+                    if item.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9))
+                            .foregroundColor(.orange)
+                    }
+                    
+                    Text(item.previewTitle)
+                        .font(.system(size: 12, weight: item.isPinned ? .bold : .medium))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                }
                 
-                Text(timeAgo(date: item.timestamp))
-                    .font(.system(size: 9))
-                    .foregroundColor(.secondary)
+                HStack(spacing: 6) {
+                    Text(itemTypeDesc)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundColor(typeBgColor)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(typeBgColor.opacity(0.12))
+                        .cornerRadius(3)
+                    
+                    Text(timeAgo(date: item.timestamp))
+                        .font(.system(size: 9))
+                        .foregroundColor(.secondary)
+                }
             }
             
             Spacer()
             
-            if item.isPinned {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 9))
-                    .foregroundColor(.orange)
+            // 悬停常用快捷操作按钮组
+            if isHovered {
+                HStack(spacing: 6) {
+                    // 置顶按钮
+                    Button(action: {
+                        clipboardMgr.togglePin(id: item.id)
+                    }) {
+                        Image(systemName: item.isPinned ? "pin.slash.fill" : "pin.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(item.isPinned ? .orange : .secondary)
+                            .padding(5)
+                            .background(Circle().fill(Color.primary.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                    .help(item.isPinned ? "取消置顶" : "置顶到常驻")
+                    
+                    // 复制按钮
+                    Button(action: {
+                        clipboardMgr.copyItemToPasteboard(item)
+                        NotificationManager.shared.post(NearNotification(message: "已为陛下誊抄完毕！📋", type: .fun, autoDismissDelay: 2.0))
+                    }) {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 11))
+                            .foregroundColor(.primary)
+                            .padding(5)
+                            .background(Circle().fill(Color.primary.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("重新复制到剪贴板")
+                    
+                    // 预览图片或定位文件
+                    if item.type == .image, let path = item.imageCachePath {
+                        Button(action: {
+                            ClipboardHistoryModalPanel.shared.dismissPanel()
+                            ImageQuickLookPanel.shared.show(imagePath: path)
+                        }) {
+                            Image(systemName: "eye.fill")
+                                .font(.system(size: 11))
+                                .foregroundColor(.primary)
+                                .padding(5)
+                                .background(Circle().fill(Color.primary.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("查看大图")
+                    } else if item.type == .file, let url = item.fileURL {
+                        Button(action: {
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        }) {
+                            Image(systemName: "folder")
+                                .font(.system(size: 11))
+                                .foregroundColor(.primary)
+                                .padding(5)
+                                .background(Circle().fill(Color.primary.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("在访达中显示")
+                    }
+                    
+                    // 删除按钮
+                    Button(action: {
+                        clipboardMgr.deleteItem(id: item.id)
+                    }) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11))
+                            .foregroundColor(.nearHoverRed)
+                            .padding(5)
+                            .background(Circle().fill(Color.red.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("移除历史记录")
+                }
             }
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.controlBackgroundColor).opacity(0.5)))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(isHovered ? Color.nearPrimary.opacity(0.08) : Color(NSColor.controlBackgroundColor).opacity(0.35))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(isHovered ? Color.nearPrimary.opacity(0.35) : (item.isPinned ? Color.orange.opacity(0.3) : Color.clear), lineWidth: 1)
+        )
         .contentShape(Rectangle())
+        .onHover { h in onHover(h) }
         .onTapGesture {
             ClipboardHistoryModalPanel.shared.dismissPanel()
             switch item.type {
@@ -321,6 +688,22 @@ struct ModalClipboardItemRow: View {
                     NSWorkspace.shared.open(url)
                 }
             }
+        }
+    }
+    
+    private var typeBgColor: Color {
+        switch item.type {
+        case .text: return .blue
+        case .image: return .purple
+        case .file: return .green
+        }
+    }
+    
+    private var itemTypeDesc: String {
+        switch item.type {
+        case .text: return "文本"
+        case .image: return "画卷"
+        case .file: return "文书"
         }
     }
     
