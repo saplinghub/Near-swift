@@ -1,15 +1,64 @@
 import AppKit
 import SwiftUI
 
-/// 悬停在桌宠侧方环状/弧形展开的剪贴板与中转卡片面板
+/// 统一展开的条目联合结构体
+enum ArcUnifiedItem: Identifiable {
+    case drop(DropStationItem)
+    case clipboard(ClipboardHistoryItem)
+    
+    var id: UUID {
+        switch self {
+        case .drop(let item): return item.id
+        case .clipboard(let item): return item.id
+        }
+    }
+    
+    var isImage: Bool {
+        switch self {
+        case .drop(let item): return item.isImage
+        case .clipboard(let item): return item.type == .image
+        }
+    }
+    
+    var imagePath: String? {
+        switch self {
+        case .drop(let item): return item.fileURL?.path
+        case .clipboard(let item): return item.imageCachePath
+        }
+    }
+    
+    var fileURL: URL? {
+        switch self {
+        case .drop(let item): return item.fileURL
+        case .clipboard(let item): return item.fileURL
+        }
+    }
+    
+    var textContent: String? {
+        switch self {
+        case .drop(let item): return item.textContent
+        case .clipboard(let item): return item.textContent
+        }
+    }
+    
+    var title: String {
+        switch self {
+        case .drop(let item): return item.title
+        case .clipboard(let item): return item.previewTitle
+        }
+    }
+}
+
+/// 仿 macOS Dock 扇形 / 弧面灵动展开的剪贴板与中转暂存面板
 class RadialClipboardPanel: NSPanel {
     static let shared = RadialClipboardPanel()
     
     private var dismissWorkItem: DispatchWorkItem?
     
     private init() {
+        // 面板大小足够容纳以桌宠为圆心半径约 120~130pt 的扇形展开
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 280, height: 380),
+            contentRect: NSRect(x: 0, y: 0, width: 340, height: 340),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -17,13 +66,10 @@ class RadialClipboardPanel: NSPanel {
         
         self.backgroundColor = .clear
         self.isOpaque = false
-        self.hasShadow = true
+        self.hasShadow = false
         self.level = .floating
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        
-        let hostingView = NSHostingView(rootView: RadialClipboardView())
-        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
-        self.contentView = hostingView
+        self.ignoresMouseEvents = false
     }
     
     override var canBecomeKey: Bool { false }
@@ -34,27 +80,28 @@ class RadialClipboardPanel: NSPanel {
         dismissWorkItem = nil
         
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let panelW: CGFloat = 280
-        let panelH: CGFloat = 360
+        let panelSize: CGFloat = 340
         
-        // 智能侧向展开位置计算：若靠近屏幕右边缘，向左展开；否则向右展开
-        var targetX: CGFloat = 0
-        if isDockedRight || petFrame.midX > screen.midX {
-            targetX = petFrame.minX - panelW - 12
+        // 计算面板居中覆盖在桌宠周围，以桌宠中心为原点做极坐标扇面发散
+        let targetX = petFrame.midX - panelSize / 2
+        let targetY = petFrame.midY - panelSize / 2
+        
+        // 判断开阔方向：若靠右则向左半球扇形展开；若靠左则向右半球展开；在中央则向上半球展开
+        let expandDirection: ArcDirection
+        if isDockedRight || petFrame.midX > screen.midX + 150 {
+            expandDirection = .left
+        } else if isDockedLeft || petFrame.midX < screen.midX - 150 {
+            expandDirection = .right
         } else {
-            targetX = petFrame.maxX + 12
+            expandDirection = .top
         }
         
-        var targetY = petFrame.midY - panelH / 2
-        // 边界保护
-        if targetY + panelH > screen.maxY - 10 {
-            targetY = screen.maxY - panelH - 10
-        }
-        if targetY < screen.minY + 10 {
-            targetY = screen.minY + 10
-        }
+        let rootView = ArcFanContentView(expandDirection: expandDirection)
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+        self.contentView = hostingView
         
-        self.setFrame(NSRect(x: targetX, y: targetY, width: panelW, height: panelH), display: true)
+        self.setFrame(NSRect(x: targetX, y: targetY, width: panelSize, height: panelSize), display: true)
         self.orderFrontRegardless()
     }
     
@@ -79,134 +126,199 @@ class RadialClipboardPanel: NSPanel {
     }
 }
 
-/// 侧向卡片列表视图
-struct RadialClipboardView: View {
+enum ArcDirection {
+    case left, right, top
+}
+
+/// 弧形扇面容器视图
+struct ArcFanContentView: View {
+    let expandDirection: ArcDirection
     @ObservedObject var clipboardMgr = ClipboardManager.shared
     @ObservedObject var dropMgr = DropStationManager.shared
     
+    @State private var isExpanded: Bool = false
+    @State private var hoveredItemId: UUID? = nil
+    
+    // 获取最近前 6 项展示
+    private var unifiedItems: [ArcUnifiedItem] {
+        var list: [ArcUnifiedItem] = []
+        for d in dropMgr.items {
+            list.append(.drop(d))
+        }
+        for c in clipboardMgr.history {
+            if list.count >= 6 { break }
+            list.append(.clipboard(c))
+        }
+        return Array(list.prefix(6))
+    }
+    
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // 顶部栏：标签与统计
-            HStack {
-                Label("御前文书暂存", systemImage: "tray.full.fill")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(.nearPrimary)
-                
-                Spacer()
-                
-                if !dropMgr.items.isEmpty {
-                    Button(action: {
-                        dropMgr.clearAll()
-                    }) {
-                        Text("清空中转")
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
+        ZStack {
+            let items = unifiedItems
+            let count = items.count
             
-            // 内容区域
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 8) {
-                    // 1. 中转站专属项 (优先置顶)
-                    if !dropMgr.items.isEmpty {
-                        ForEach(dropMgr.items) { item in
-                            DropItemRow(item: item)
-                        }
-                        Divider().padding(.horizontal, 10)
-                    }
+            if count > 0 {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    let coord = calculateArcOffset(index: index, total: count, direction: expandDirection)
                     
-                    // 2. 剪贴板最近项目 (最多展示 6 项)
-                    if clipboardMgr.history.isEmpty && dropMgr.items.isEmpty {
-                        VStack(spacing: 6) {
-                            Image(systemName: "doc.text.magnifyingglass")
-                                .font(.system(size: 20))
-                                .foregroundColor(.secondary.opacity(0.5))
-                            Text("暂无文书与剪贴记录")
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
+                    ArcItemBubble(
+                        item: item,
+                        isHovered: hoveredItemId == item.id,
+                        onHoverChange: { h in
+                            if h {
+                                hoveredItemId = item.id
+                                RadialClipboardPanel.shared.cancelDismiss()
+                            } else if hoveredItemId == item.id {
+                                hoveredItemId = nil
+                            }
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 30)
-                    } else {
-                        ForEach(clipboardMgr.history.prefix(6)) { item in
-                            ClipboardItemRow(item: item)
-                        }
-                    }
+                    )
+                    // 弹簧物理位移：未展开时在圆心，展开后弹射到扇面弧线位置
+                    .offset(x: isExpanded ? coord.x : 0, y: isExpanded ? coord.y : 0)
+                    .scaleEffect(isExpanded ? (hoveredItemId == item.id ? 1.18 : 1.0) : 0.1)
+                    .opacity(isExpanded ? 1.0 : 0.0)
+                    .animation(
+                        .spring(response: 0.38, dampingFraction: 0.66)
+                        .delay(Double(index) * 0.04),
+                        value: isExpanded
+                    )
+                    .animation(.spring(response: 0.2, dampingFraction: 0.7), value: hoveredItemId)
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
+            } else {
+                // 空状态气泡
+                Text("暂无文书")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.black.opacity(0.6)))
+                    .offset(y: -45)
+                    .opacity(isExpanded ? 1.0 : 0.0)
             }
         }
-        .frame(width: 280, height: 360)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(.ultraThinMaterial)
-                    .shadow(color: .black.opacity(0.2), radius: 14, x: 0, y: 6)
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(Color.white.opacity(0.35), lineWidth: 1)
+        .frame(width: 340, height: 340)
+        .contentShape(Rectangle())
+        .onAppear {
+            withAnimation {
+                isExpanded = true
             }
-        )
-        // 鼠标移入卡片区域时保持显示，移出时计划隐藏
-        .onHover { isHovered in
-            if isHovered {
+        }
+        .onHover { h in
+            if h {
                 RadialClipboardPanel.shared.cancelDismiss()
             } else {
                 RadialClipboardPanel.shared.scheduleDismiss(delay: 0.4)
             }
         }
     }
+    
+    /// 计算扇面极坐标偏移
+    private func calculateArcOffset(index: Int, total: Int, direction: ArcDirection) -> CGPoint {
+        let radius: CGFloat = 115.0 // 扇面半径
+        
+        let startAngle: Double
+        let endAngle: Double
+        
+        switch direction {
+        case .left:
+            // 向左侧半圆喷涌展开 (从 110度 到 250度)
+            startAngle = 115.0 * .pi / 180.0
+            endAngle = 245.0 * .pi / 180.0
+        case .right:
+            // 向右侧半圆喷涌展开 (从 -65度 到 65度)
+            startAngle = -65.0 * .pi / 180.0
+            endAngle = 65.0 * .pi / 180.0
+        case .top:
+            // 向上半圆喷涌展开 (从 30度 到 150度)
+            startAngle = 35.0 * .pi / 180.0
+            endAngle = 145.0 * .pi / 180.0
+        }
+        
+        let angle: Double
+        if total == 1 {
+            angle = (startAngle + endAngle) / 2.0
+        } else {
+            let step = (endAngle - startAngle) / Double(total - 1)
+            angle = startAngle + step * Double(index)
+        }
+        
+        // macOS 坐标系 Y 轴向上，cos 为 X 偏移，sin 为 Y 偏移
+        let x = CGFloat(cos(angle)) * radius
+        let y = CGFloat(sin(angle)) * radius
+        
+        return CGPoint(x: x, y: y)
+    }
 }
 
-/// 暂存中转项行
-struct DropItemRow: View {
-    let item: DropStationItem
-    @ObservedObject var dropMgr = DropStationManager.shared
+/// 扇面圆形独立卡片组件（带阴影、外边框与悬浮小标题）
+struct ArcItemBubble: View {
+    let item: ArcUnifiedItem
+    let isHovered: Bool
+    var onHoverChange: (Bool) -> Void
     
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: item.isImage ? "photo.fill" : (item.fileURL != nil ? "doc.fill" : "text.quote"))
-                .font(.system(size: 13))
-                .foregroundColor(.orange)
-            
-            Text(item.title)
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.middle)
-            
-            Spacer()
-            
-            Button(action: {
-                dropMgr.removeItem(id: item.id)
-            }) {
-                Image(systemName: "xmark.circle")
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+        VStack(spacing: 4) {
+            ZStack {
+                Circle()
+                    .fill(.ultraThinMaterial)
+                    .frame(width: 44, height: 44)
+                    .shadow(color: .black.opacity(isHovered ? 0.35 : 0.18), radius: isHovered ? 8 : 4, y: 2)
+                    .overlay(
+                        Circle()
+                            .stroke(isHovered ? Color.nearPrimary : Color.white.opacity(0.4), lineWidth: isHovered ? 1.8 : 1)
+                    )
+                
+                // 内部图标或缩略图
+                if item.isImage, let path = item.imagePath, let img = NSImage(contentsOfFile: path) {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 38, height: 38)
+                        .clipShape(Circle())
+                } else if item.fileURL != nil {
+                    Image(systemName: "doc.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(.orange)
+                } else {
+                    Image(systemName: "text.quote")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.blue)
+                }
             }
-            .buttonStyle(.plain)
+            
+            // 悬停时在气泡下方浮现极简磨砂小标题
+            if isHovered {
+                Text(item.title)
+                    .font(.system(size: 10, weight: .bold))
+                    .lineLimit(1)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule()
+                            .fill(Color.black.opacity(0.75))
+                    )
+                    .shadow(radius: 2)
+                    .transition(.scale.combined(with: .opacity))
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.orange.opacity(0.12))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.orange.opacity(0.3), lineWidth: 0.8)
-        )
-        // 左键点击直接打开文件或复制文本
+        .onHover { h in
+            onHoverChange(h)
+        }
+        // 严格遵循左键单击统一规范
         .onTapGesture {
             handleLeftClick()
         }
-        // 右键快捷菜单
+        // 严格遵循右键单击操作规范
         .contextMenu {
-            Button("复制内容") {
-                copyContent()
+            Button("复制到剪贴板") {
+                copyToClipboard()
+            }
+            if item.isImage, let path = item.imagePath {
+                Button("全屏大图预览") {
+                    RadialClipboardPanel.shared.dismissImmediately()
+                    ImageQuickLookPanel.shared.show(imagePath: path)
+                }
             }
             if let url = item.fileURL {
                 Button("在访达中显示") {
@@ -214,182 +326,69 @@ struct DropItemRow: View {
                 }
             }
             Divider()
-            Button("移除中转", role: .destructive) {
-                dropMgr.removeItem(id: item.id)
+            Button("移除此项", role: .destructive) {
+                removeItem()
             }
         }
-        // 支持拖拽出窗口
+        // 支持向外拖拽
         .onDrag {
             provideDragItem()
         }
     }
     
     private func handleLeftClick() {
-        if let url = item.fileURL {
+        RadialClipboardPanel.shared.dismissImmediately()
+        
+        if item.isImage, let path = item.imagePath {
+            // 图片：弹出大图毛玻璃快速预览
+            ImageQuickLookPanel.shared.show(imagePath: path)
+        } else if let url = item.fileURL {
+            // 文件：直接打开
             NSWorkspace.shared.open(url)
         } else if let text = item.textContent {
+            // 文本：复制到剪贴板
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
-            NotificationManager.shared.post(NearNotification(message: "已为陛下誊抄墨宝！", type: .fun, autoDismissDelay: 2.0))
+            NotificationManager.shared.post(NearNotification(
+                message: "已为陛下誊抄墨宝！📋",
+                type: .fun,
+                autoDismissDelay: 2.0
+            ))
         }
     }
     
-    private func copyContent() {
+    private func copyToClipboard() {
         NSPasteboard.general.clearContents()
-        if let url = item.fileURL {
+        if item.isImage, let path = item.imagePath, let img = NSImage(contentsOfFile: path) {
+            NSPasteboard.general.writeObjects([img])
+            NotificationManager.shared.post(NearNotification(message: "已为陛下复制画卷！🖼️", type: .fun, autoDismissDelay: 2.0))
+        } else if let url = item.fileURL {
             NSPasteboard.general.writeObjects([url as NSURL])
+            NotificationManager.shared.post(NearNotification(message: "已为陛下复制文卷！📂", type: .fun, autoDismissDelay: 2.0))
         } else if let text = item.textContent {
             NSPasteboard.general.setString(text, forType: .string)
+            NotificationManager.shared.post(NearNotification(message: "已为陛下誊抄墨宝！📋", type: .fun, autoDismissDelay: 2.0))
+        }
+    }
+    
+    private func removeItem() {
+        switch item {
+        case .drop(let d):
+            DropStationManager.shared.removeItem(id: d.id)
+        case .clipboard(let c):
+            ClipboardManager.shared.deleteItem(id: c.id)
         }
     }
     
     private func provideDragItem() -> NSItemProvider {
         if let url = item.fileURL {
             return NSItemProvider(contentsOf: url) ?? NSItemProvider(object: url as NSURL)
+        } else if item.isImage, let path = item.imagePath {
+            let url = URL(fileURLWithPath: path)
+            return NSItemProvider(contentsOf: url) ?? NSItemProvider(object: url as NSURL)
         } else if let text = item.textContent {
             return NSItemProvider(object: text as NSString)
         }
         return NSItemProvider()
-    }
-}
-
-/// 剪贴板记录单行
-struct ClipboardItemRow: View {
-    let item: ClipboardHistoryItem
-    @ObservedObject var clipboardMgr = ClipboardManager.shared
-    
-    var body: some View {
-        HStack(spacing: 8) {
-            // 图标 / 缩略图
-            Group {
-                switch item.type {
-                case .text:
-                    Image(systemName: "text.alignleft")
-                        .font(.system(size: 12))
-                        .foregroundColor(.blue)
-                case .image:
-                    if let path = item.imageCachePath, let nsImg = NSImage(contentsOfFile: path) {
-                        Image(nsImage: nsImg)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 22, height: 22)
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
-                    } else {
-                        Image(systemName: "photo")
-                            .font(.system(size: 12))
-                            .foregroundColor(.purple)
-                    }
-                case .file:
-                    Image(systemName: "doc.text")
-                        .font(.system(size: 12))
-                        .foregroundColor(.green)
-                }
-            }
-            .frame(width: 22, height: 22)
-            
-            // 文本信息
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.previewTitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .foregroundColor(.primary)
-                
-                Text(timeAgo(date: item.timestamp))
-                    .font(.system(size: 9))
-                    .foregroundColor(.secondary)
-            }
-            
-            Spacer()
-            
-            if item.isPinned {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 9))
-                    .foregroundColor(.orange)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color(NSColor.controlBackgroundColor).opacity(0.6))
-        )
-        .contentShape(Rectangle())
-        // 左键点击统一行为：
-        // 1. 文本：复制到剪贴板
-        // 2. 图片：弹出大图毛玻璃预览
-        // 3. 文件：直接打开
-        .onTapGesture {
-            handleLeftClick()
-        }
-        // 右键点击统一行为：
-        .contextMenu {
-            Button(item.isPinned ? "取消固定" : "固定此项") {
-                clipboardMgr.togglePin(id: item.id)
-            }
-            Button("复制到剪贴板") {
-                clipboardMgr.copyItemToPasteboard(item)
-                NotificationManager.shared.post(NearNotification(message: "已为陛下复制文卷！", type: .fun, autoDismissDelay: 2.0))
-            }
-            if item.type == .image, let path = item.imageCachePath {
-                Button("全屏预览") {
-                    ImageQuickLookPanel.shared.show(imagePath: path)
-                }
-            }
-            if item.type == .file, let url = item.fileURL {
-                Button("在访达中定位") {
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                }
-            }
-            Divider()
-            Button("删除记录", role: .destructive) {
-                clipboardMgr.deleteItem(id: item.id)
-            }
-        }
-        // 支持拖拽出窗口
-        .onDrag {
-            provideDragItem()
-        }
-    }
-    
-    private func handleLeftClick() {
-        switch item.type {
-        case .text:
-            clipboardMgr.copyItemToPasteboard(item)
-            NotificationManager.shared.post(NearNotification(message: "已为陛下誊抄完毕！📋", type: .fun, autoDismissDelay: 2.0))
-        case .image:
-            if let path = item.imageCachePath {
-                ImageQuickLookPanel.shared.show(imagePath: path)
-            }
-        case .file:
-            if let url = item.fileURL {
-                NSWorkspace.shared.open(url)
-            }
-        }
-    }
-    
-    private func provideDragItem() -> NSItemProvider {
-        switch item.type {
-        case .text:
-            return NSItemProvider(object: (item.textContent ?? "") as NSString)
-        case .image:
-            if let path = item.imageCachePath {
-                let url = URL(fileURLWithPath: path)
-                return NSItemProvider(contentsOf: url) ?? NSItemProvider(object: url as NSURL)
-            }
-        case .file:
-            if let url = item.fileURL {
-                return NSItemProvider(contentsOf: url) ?? NSItemProvider(object: url as NSURL)
-            }
-        }
-        return NSItemProvider()
-    }
-    
-    private func timeAgo(date: Date) -> String {
-        let diff = Date().timeIntervalSince(date)
-        if diff < 60 { return "刚刚" }
-        if diff < 3600 { return "\(Int(diff / 60))分钟前" }
-        if diff < 86400 { return "\(Int(diff / 3600))小时前" }
-        return "\(Int(diff / 86400))天前"
     }
 }

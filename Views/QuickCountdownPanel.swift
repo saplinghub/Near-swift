@@ -230,7 +230,7 @@ struct QuickCountdownInputView: View {
             startDate: Date(),
             targetDate: parsed.targetDate,
             icon: .work,
-            isPinned: true
+            isPinned: false
         )
         
         CountdownManager.shared?.addCountdown(newEvent)

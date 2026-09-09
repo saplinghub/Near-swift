@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// 挂载在桌宠右上角的极简倒计时微徽标组件
+/// 挂载在桌宠右上角的极简倒计时微图标指示器
+/// 保持极致简洁：仅展示一个精致的小沙漏/小铃铛圆形徽标，不占空间，不被文字撑爆
 struct CountdownBadgeView: View {
     @ObservedObject var countdownMgr = CountdownManager.shared ?? CountdownManager(storageManager: StorageManager())
     @State private var showDetailPopover: Bool = false
     
-    // 当前正在运行的最近倒计时（优先显示置顶，次之取时间最近的活跃倒计时）
+    // 取当前活跃且距离现在最近的未完成倒计时
     private var activeEvent: CountdownEvent? {
         if let pinned = countdownMgr.pinnedCountdown, !pinned.isCompleted {
             return pinned
@@ -15,29 +16,25 @@ struct CountdownBadgeView: View {
     
     var body: some View {
         if let event = activeEvent {
-            HStack(spacing: 3) {
-                Image(systemName: "timer")
-                    .font(.system(size: 8, weight: .bold))
-                
-                Text(formattedRemaining(event.targetDate))
-                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-            }
-            .foregroundColor(.white)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(
-                Capsule()
-                    .fill(Color.nearPrimary.opacity(0.92))
-            )
-            .overlay(
-                Capsule()
-                    .stroke(Color.white.opacity(0.35), lineWidth: 0.8)
-            )
-            .shadow(color: Color.nearPrimary.opacity(0.4), radius: 3, y: 1)
-            // 点击弹出微型控制浮层（放弃/延时/查看名称）
-            .onTapGesture {
+            Button(action: {
                 showDetailPopover.toggle()
+            }) {
+                ZStack {
+                    Circle()
+                        .fill(Color.nearPrimary.opacity(0.95))
+                        .frame(width: 16, height: 16)
+                    
+                    Image(systemName: "hourglass")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                .overlay(
+                    Circle()
+                        .stroke(Color.white.opacity(0.5), lineWidth: 1)
+                )
+                .shadow(color: Color.nearPrimary.opacity(0.4), radius: 2, y: 1)
             }
+            .buttonStyle(.plain)
             .popover(isPresented: $showDetailPopover, arrowEdge: .top) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -50,7 +47,7 @@ struct CountdownBadgeView: View {
                             .foregroundColor(.nearPrimary)
                     }
                     
-                    Text("预定: \(SharedUtils.dateFormatter(format: "HH:mm").string(from: event.targetDate)) 提醒")
+                    Text("预定: \(SharedUtils.dateFormatter(format: "HH:mm").string(from: event.targetDate)) 进言提醒")
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
                     
@@ -71,7 +68,7 @@ struct CountdownBadgeView: View {
                             countdownMgr.deleteCountdown(event.id)
                             showDetailPopover = false
                             NotificationManager.shared.post(NearNotification(
-                                message: "奴才遵旨，已取消「\(event.name)」倒计时！",
+                                message: "奴才遵旨，已撤销「\(event.name)」倒计时！",
                                 type: .fun,
                                 autoDismissDelay: 3.0
                             ))
@@ -95,7 +92,7 @@ struct CountdownBadgeView: View {
         if mins >= 60 {
             let hours = mins / 60
             let remainMins = mins % 60
-            return "\(hours)h\(remainMins)m"
+            return "\(hours)小时\(remainMins)分"
         }
         return String(format: "%02d:%02d", mins, secs)
     }
