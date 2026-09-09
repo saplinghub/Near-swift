@@ -1142,6 +1142,17 @@ struct SettingsView: View {
                 Spacer()
                 
                 Button(action: {
+                    NSWorkspace.shared.open(LogManager.shared.logDirectory)
+                }) {
+                    Label("打开目录", systemImage: "folder")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Color.nearPrimary.opacity(0.1))
+                .cornerRadius(6)
+                
+                Button(action: {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(LogManager.shared.logs, forType: .string)
                 }) {

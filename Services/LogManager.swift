@@ -9,7 +9,7 @@ class LogManager: ObservableObject {
     private var lastPerformanceLogTimes: [String: Date] = [:]
     private let performanceLogLock = NSLock()
 
-    private var logDirectory: URL {
+    var logDirectory: URL {
         let fileManager = FileManager.default
         let urls = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)
         let appSupportDir = urls.first!.appendingPathComponent("Near-Swift")

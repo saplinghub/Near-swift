@@ -15,6 +15,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var statusBarManager: StatusBarManager?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        CrashHandler.setup()
         Logger.shared.log("=== App Launching ===")
         Logger.shared.log("Log path: \(Logger.shared.getLogPath())")
         
