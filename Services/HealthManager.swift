@@ -77,13 +77,13 @@ class HealthManager: ObservableObject {
     /// 生成今日简报
     func generateDailySummary() -> String {
         if waterCount == 0 && standCount == 0 {
-            return "主人今天似乎太忙了，还没记录任何健康行为哦，记得多喝水、常站立呀！"
+            return "启奏陛下：今日朝政繁忙，尚未录得起居饮汤或微步记录，陛下切记劳逸相兼、珍重龙体呀！"
         }
         
-        let waterMsg = waterCount >= 8 ? "达成了 8 杯水的全满成就！" : "喝了 \(waterCount) 杯水，继续加油~"
-        let standMsg = standCount >= 5 ? "站立拉伸了 \(standCount) 次，身体很棒棒！" : "站立了 \(standCount) 次，要记得动一动哦。"
+        let waterMsg = waterCount >= 8 ? "饮用甘露八盏，全满达成！" : "进用温汤 \(waterCount) 盏，持之以恒~"
+        let standMsg = standCount >= 5 ? "御前微步伸展 \(standCount) 回，英姿焕发！" : "御前微步 \(standCount) 次，稍后不妨再起身走动走动。"
         
-        return "✨ 今日健康简报：\n主人今天\(waterMsg)\n\(standMsg)\n明天也要元气满满哦！"
+        return "📜 今日起居实录：\n陛下今日\(waterMsg)\n\(standMsg)\n愿陛下龙体永康，神采奕奕！"
     }
     
     /// 保留所有健康日志（不再自动清理）

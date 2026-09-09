@@ -100,12 +100,14 @@ class NotificationManager: ObservableObject {
     func triggerAction(_ actionId: String) {
         guard let notification = currentNotification else { return }
 
+        // 先执行关闭清理当前通知，以便 action 回调中发送的后续反馈通知不会被 dismiss 冲刷掉
+        dismiss()
+
         if let action = notification.actions.first(where: { $0.id == actionId }) {
             action.action?()
         }
 
         notification.callback?(actionId)
-        dismiss()
     }
 
     /// 手动关闭通知

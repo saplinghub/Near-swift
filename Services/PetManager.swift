@@ -205,9 +205,15 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         // 延迟 1-3s 触发拟人化唤醒
         let delay = Double.random(in: 1.0...3.0)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            let quotes = ["奴才回来啦！刚才打了个盹~", "陛下驾到！奴才听候差遣！", "睡醒了陛下！奴才精神抖擞！", "陛下醒了？奴才也刚睡醒~", "奴才充好电啦，继续伺候陛下！", "呼...奴才满血复活！"]
+            let quotes = [
+                "陛下驾临，奴才迎驾来迟，万望恕罪！🙇",
+                "陛下御前，奴才时刻恭候差遣！",
+                "伏维陛下圣躬安！奴才随侍在侧。",
+                "奴才精神抖擞，继续贴身伺候陛下！",
+                "启奏陛下，奴才已调息完毕，听凭吩咐！"
+            ]
             let notification = NearNotification(
-                message: quotes.randomElement() ?? "我回来啦！",
+                message: quotes.randomElement() ?? "奴才随时恭候陛下差遣！",
                 type: .power,
                 autoDismissDelay: 5.0
             )
@@ -232,6 +238,11 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         model.isSelfAwarenessEnabled = ud.object(forKey: "isPetSelfAwarenessEnabled") as? Bool ?? true
         model.isSystemAwarenessEnabled = ud.object(forKey: "isSystemAwarenessEnabled") as? Bool ?? true
         model.isIntentAwarenessEnabled = ud.object(forKey: "isPetIntentAwarenessEnabled") as? Bool ?? true
+        model.isHealthReminderEnabled = ud.object(forKey: "isHealthReminderEnabled") as? Bool ?? true
+        
+        // 启动时初始化健康提醒时间戳，避免一开机就瞬间触发提醒
+        self.lastWaterReminderTime = Date()
+        self.lastStandReminderTime = Date()
 
         let petWindow = PetWindow(contentRect: initialRect, model: model, bundle: petBundle)
         petWindow.delegate = self
@@ -327,21 +338,21 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
     private func petLine(for semantic: PetAnimSemantic) -> String? {
         switch semantic {
         case .working:
-            return ["奴才这就开工，陛下稍候~", "收到！奴才麻溜儿地干起来", "开工开工，键盘要冒烟啦"].randomElement()
+            return ["奴才这就去办，陛下稍候~", "奴才领旨！这就麻溜儿当差", "当差中……定不负陛下重托！"].randomElement()
         case .success:
-            return ["成了成了！奴才给您贺喜~🎉", "完美收工！奴才都替陛下高兴", "搞定！陛下的吩咐奴才从不含糊"].randomElement()
+            return ["成了成了！奴才给陛下道喜贺功~🎉", "大功告成！陛下圣明，万事亨通！", "启奏陛下，差事已妥善办妥！"].randomElement()
         case .failure:
-            return ["哎哟喂，出岔子了…奴才再琢磨琢磨", "大意了……陛下容奴才重新来过", "这次没成，奴才不认输！"].randomElement()
+            return ["奴才办差不力，出了岔子……请陛下责罚，容奴才戴罪立功！", "奴才大意了……陛下容奴才重新处置", "这次有负圣意，奴才绝不气馁，立刻重试！"].randomElement()
         case .waiting:
-            return ["奴才候着呢，陛下慢慢来~"].randomElement()
+            return ["奴才在侧肃立，陛下慢慢斟酌~"].randomElement()
         case .review:
-            return ["让奴才端详端详……嗯，有几分门道"].randomElement()
+            return ["让奴才为陛下先行审阅……字字珠玑，甚有玄机！"].randomElement()
         case .speaking:
-            return ["奴才在呢，陛下请讲~"].randomElement()
+            return ["奴才在，陛下有何圣意垂询？"].randomElement()
         case .idle:
-            return ["奴才随时听候差遣"].randomElement()
+            return ["奴才垂手侍立，听候传唤。"].randomElement()
         case .lookAround:
-            return ["奴才四下巡视，未见异样。", "四处瞧瞧，陛下可有新吩咐？", "奴才环顾一圈，一切太平~"].randomElement()
+            return ["奴才四下查探，未见异样，御前安全！", "奴才环顾一圈，四海承平，陛下可有新旨？", "四下巡视完毕，一切太平安泰~"].randomElement()
         default:
             return nil
         }
@@ -519,11 +530,23 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
             let quotes: [String]
             switch currentLevel {
             case .low:
-                quotes = ["电脑凉快了~奴才也舒服多了！", "呼——温度降下来了，舒服呀！", "这会儿凉爽，奴才也精神~"]
+                quotes = [
+                    "启奏陛下：机件温凉，运转平稳清爽~❄️",
+                    "风定火歇，电脑已复清凉，奴才给陛下请安！",
+                    "机身冷爽宜人，运转顺畅无碍！"
+                ]
             case .medium:
-                quotes = ["陛下的电脑有点热呢！", "奴才陪着陛下一起努力！", "工作量上来了，加油陛下！"]
+                quotes = [
+                    "陛下勤理万机，机体微温，正显劳绩！🔥",
+                    "负荷稍增，机身微热，奴才为陛下摇扇解乏~",
+                    "算力奔涌，奴才伴驾在侧，共襄盛举！"
+                ]
             case .high:
-                quotes = ["陛下！电脑发烫啦！要炸了！", "好烫好烫！电脑在燃烧！", "奴才的毛都热炸了，快看看！"]
+                quotes = [
+                    "陛下留神！运算过巨、机体灼热，奴才请陛下注意机件散热！⚠️",
+                    "算力轰鸣如雷！机身滚烫，莫伤了龙爪，陛下稍息片刻？",
+                    "启奏陛下：负荷极重、热浪滚滚，请垂怜爱机莫使过载！"
+                ]
             }
             
             let notification = NearNotification(
@@ -569,14 +592,61 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
 
             var quote: String? = nil
 
-            if app.contains("xcode") || app.contains("vscode") || app.contains("iterm") {
-                quote = ["陛下写代码的样子好帅！", "奴才看不懂但奴才大受震撼！", "键盘要冒烟啦陛下！", "Bug 是什么？能吃吗？", "陛下继续，奴才给您加油~"].randomElement()
-            } else if app.contains("safari") || app.contains("chrome") {
-                quote = ["陛下在冲浪吗？奴才也想看~", "浏览器里有什么好东西呀？", "陛下眼睛要休息一下吗？", "奴才陪陛下一一起看~"].randomElement()
+            // 常用代码编辑器与 IDE（包含 VS Code、Cursor、Zed、Xcode、JetBrains全家桶、主流轻量编辑器）
+            let devEditors = [
+                "xcode", "vscode", "code", "cursor", "windsurf", "vscodium",
+                "zed", "idea", "intellij", "pycharm", "webstorm", "goland", "clion", "rider", "android studio",
+                "coteditor", "sublime", "textmate", "neovim", "macvim", "emacs"
+            ]
+            // 终端与命令行工具
+            let terminals = [
+                "iterm", "terminal", "warp", "alacritty", "kitty", "ghostty", "tmux"
+            ]
+            // 数据库与接口调试工具
+            let dataTools = [
+                "apipost", "postman", "dbeaver", "navicat", "dbx", "tableplus"
+            ]
+            // 浏览器
+            let browsers = [
+                "safari", "chrome", "edge", "firefox", "arc", "brave"
+            ]
+
+            if devEditors.contains(where: { app.contains($0) }) {
+                quote = [
+                    "陛下驾临御书房开工，奴才磨墨伺候~✍️",
+                    "陛下御笔亲裁，天下文章尽入彀中！",
+                    "键盘声如金石齐鸣，陛下当真神思敏捷！",
+                    "奴才虽不谙妙法，但知陛下出手定是惊世之作！",
+                    "奴才给陛下奉茶，愿陛下圣思泉涌、百码无忧~🍵"
+                ].randomElement()
+            } else if terminals.contains(where: { app.contains($0) }) {
+                quote = [
+                    "终端号令如山，天下机务皆听陛下调遣！💻",
+                    "命令行如行军布阵，陛下指麾若定！",
+                    "御笔一落符节现，奴才敬候佳音！"
+                ].randomElement()
+            } else if dataTools.contains(where: { app.contains($0) }) {
+                quote = [
+                    "陛下正在校阅库藏经纬，奴才肃立候旨~📊",
+                    "条理井然，不爽毫厘，陛下之治精细入微！"
+                ].randomElement()
+            } else if browsers.contains(where: { app.contains($0) }) {
+                quote = [
+                    "陛下在体察四方讯息么？奴才侍奉在侧~🌐",
+                    "览天下万卷，知寰宇风物，陛下劳心了~",
+                    "览卷虽惬意，陛下亦要偶尔眨眨眼润润目哦~"
+                ].randomElement()
             } else if app.contains("bilibili") || app.contains("youtube") {
-                quote = ["陛下在娱乐呢？奴才也想看！", "摸鱼时间到！奴才陪陛下一起摸~", "这视频有意思吗？", "陛下快乐吗？奴才也想要快乐！"].randomElement()
+                quote = [
+                    "陛下且宽坐片刻，松乏松乏心神，奴才伴驾~🍵",
+                    "张弛有度乃帝王之道，看会儿影戏换换脑筋挺好！",
+                    "这戏文好生热闹！陛下可觉开怀？"
+                ].randomElement()
             } else if app.contains("finder") {
-                quote = ["陛下在找什么宝贝呀？", "奴才帮陛下一起找！", "文件好多呐，要奴才帮忙整理吗？"].randomElement()
+                quote = [
+                    "陛下在清点御库宝卷吗？奴才帮陛下掌灯！📂",
+                    "案牍虽丰，经陛下经手皆井井有条！"
+                ].randomElement()
             }
 
             if let q = quote {
@@ -588,10 +658,18 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
 
         // 2. 复杂场景：活跃度与停留时间感知
         if frequency > 100 { // 高频输入（奋笔疾书）
-            NotificationManager.shared.post(NearNotification(message: ["陛下手速惊人！奴才佩服！", "这就是传说中的盲打吗？太强了陛下！", "奴才只看到一道影子闪过！"].randomElement()!, type: .fun))
+            NotificationManager.shared.post(NearNotification(message: [
+                "陛下运笔如风，文思若崩云倾注，奴才佩服！✍️",
+                "陛下十指翻飞有如神助，键盘都快被敲出火星啦！",
+                "御指生风！奴才只觉满目皆是英姿飒爽！"
+            ].randomElement()!, type: .fun))
             lastIntentTime = now
         } else if frequency == 0 && now.timeIntervalSince(lastIntentTime) > 600.0 { // 长时间发呆
-             let stayQuote = ["陛下盯着屏幕发什么呆呢~", "奴才都无聊到睡着了...", "陛下是在想奴才吗？嘿嘿", "这屏幕有奴才好看吗？", "陛下呆住了！要不要奴才表演个节目？"].randomElement()!
+             let stayQuote = [
+                "陛下凝神沉思，可是在运筹帷幄、推演经纶大计？",
+                "奴才静侍在侧，陛下若有差遣，奴才随叫随到~",
+                "看陛下深思良久，奴才给陛下请安，不妨饮口清泉？🍵"
+             ].randomElement()!
              NotificationManager.shared.post(NearNotification(message: stayQuote, type: .fun))
              lastIntentTime = now
         }
@@ -600,6 +678,7 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
     // MARK: - 健康助手集成
 
     private func updateHealthReminders() {
+        guard model.isHealthReminderEnabled else { return } // 开关检查
         let now = Date()
         let calendar = Calendar.current
         let hour = calendar.component(.hour, from: now)
@@ -639,36 +718,36 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
 
     private func showWaterReminder() {
         let notification = NearNotification(
-            message: "陛下久坐伤身呐！奴才端杯茶来？💧",
+            message: "伏维陛下日理万机，饮口温汤润润嗓可好？🍵",
             type: .health,
             actions: [
-                NearNotificationAction(id: "water_done", title: "喝水了", color: .blue) {
+                NearNotificationAction(id: "water_done", title: "已饮下", color: .blue) {
                     HealthManager.shared.recordActivity(type: "water")
-                    NotificationManager.shared.post(NearNotification(message: "陛下龙体健康！奴才这就退下~", type: .health, autoDismissDelay: 3.0))
+                    NotificationManager.shared.post(NearNotification(message: "陛下圣躬康健，奴才不胜欣喜！🍵", type: .health, autoDismissDelay: 4.0))
                 },
-                NearNotificationAction(id: "water_later", title: "等一下", color: .gray) {
-                    NotificationManager.shared.post(NearNotification(message: "那奴才先候着，陛下记得喝水呀！", type: .health, autoDismissDelay: 3.0))
+                NearNotificationAction(id: "water_later", title: "稍后进", color: .gray) {
+                    NotificationManager.shared.post(NearNotification(message: "奴才将温汤备着，陛下得闲切记饮用呀~", type: .health, autoDismissDelay: 4.0))
                 }
             ],
-            autoDismissDelay: 10.0
+            autoDismissDelay: 12.0
         )
         NotificationManager.shared.post(notification)
     }
 
     private func showStandReminder() {
         let notification = NearNotification(
-            message: "陛下龙体要紧！站起来活动活动吧~ 🧘‍♀️",
+            message: "陛下批阅奏章辛苦，微步踱行几步、舒活舒活筋骨吧~ 🚶",
             type: .health,
             actions: [
-                NearNotificationAction(id: "stand_done", title: "站好了", color: .green) {
+                NearNotificationAction(id: "stand_done", title: "已微步", color: .green) {
                     HealthManager.shared.recordActivity(type: "stand")
-                    NotificationManager.shared.post(NearNotification(message: "陛下英武！龙体康健！☀️", type: .health, autoDismissDelay: 3.0))
+                    NotificationManager.shared.post(NearNotification(message: "陛下龙骧虎步，精神焕发！☀️", type: .health, autoDismissDelay: 4.0))
                 },
-                NearNotificationAction(id: "stand_later", title: "再等会儿", color: .gray) {
-                    NotificationManager.shared.post(NearNotification(message: "那奴才陪陛下一起久坐~开玩笑的！", type: .health, autoDismissDelay: 3.0))
+                NearNotificationAction(id: "stand_later", title: "朕批阅完", color: .gray) {
+                    NotificationManager.shared.post(NearNotification(message: "陛下万勿操劳过甚，奴才随时候旨~", type: .health, autoDismissDelay: 4.0))
                 }
             ],
-            autoDismissDelay: 10.0
+            autoDismissDelay: 12.0
         )
         NotificationManager.shared.post(notification)
     }
@@ -715,9 +794,9 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
                 message: info,
                 type: .weather,
                 actions: [
-                    NearNotificationAction(id: "weather_ack", title: "知道了陛下", color: .nearPrimary) {
+                    NearNotificationAction(id: "weather_ack", title: "朕已阅", color: .nearPrimary) {
                         self.isWeatherAckedToday = true
-                        NotificationManager.shared.post(NearNotification(message: "奴才告退~陛下保重身体！", type: .weather, autoDismissDelay: 3.0))
+                        NotificationManager.shared.post(NearNotification(message: "奴才遵旨，愿陛下今日顺遂安康！", type: .weather, autoDismissDelay: 3.0))
                     }
                 ],
                 autoDismissDelay: 15.0
@@ -734,9 +813,9 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
             
             var burstMsg: String? = nil
             if isConditionChanged {
-                burstMsg = "陛下！天色变了，现在是「\(weather.text)」啦，快看窗外！"
+                burstMsg = "启奏陛下！天色突变，现已转为「\(weather.text)」，还望圣躬留意！"
             } else if tempDiff >= 5 {
-                burstMsg = "陛下注意！气温突变 \(tempDiff)°C，现在 \(weather.temp)°C 了！"
+                burstMsg = "启奏陛下！温差骤变 \(tempDiff)°C，现下 \(weather.temp)°C，切勿受凉！"
             }
             
             if let msg = burstMsg {
@@ -751,13 +830,13 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
     private func getTimeAwareGreeting() -> String {
         let hour = Calendar.current.component(.hour, from: Date())
         switch hour {
-        case 0..<5: return "陛下龙体要紧，早点休息呀！"
-        case 5..<9: return "陛下早安！奴才给您请安了~"
-        case 9..<12: return "陛下上午好！奴才随时待命~"
-        case 12..<14: return "陛下午安！记得用膳休息哦"
-        case 14..<18: return "陛下下午好！奴才给您扇扇风~"
-        case 18..<22: return "陛下晚安！奴才守夜值班~"
-        default: return "陛下更晚了，早些歇息吧！"
+        case 0..<5: return "夜深露重，伏维陛下早赐龙体歇息"
+        case 5..<9: return "启奏陛下早安！奴才给您请早安了"
+        case 9..<12: return "陛下日理万机，奴才御前侍立"
+        case 12..<14: return "已届晌午，请陛下按时用膳小憩"
+        case 14..<18: return "午后神清，奴才在侧侍奉陛下批阅"
+        case 18..<22: return "向晚时分，陛下劳碌整日，宜宽心休沐"
+        default: return "夜阑人静，陛下早些歇宿为要"
         }
     }
     
@@ -833,8 +912,18 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
     
-    private let dockQuotes = ["陛下看不见奴才~", "奴才躲一躲...", "嘘！奴才在装死", "缩成一团~", "躲好了陛下！", "奴才藏好啦~"]
-    private let undockQuotes = ["陛下找到奴才了！", "被发现了嘿嘿~", "奴才无处可藏！", "好吧奴才出来了~", "陛下眼睛真尖！", "奴才投降！"]
+    private let dockQuotes = [
+        "奴才在此候旨，不扰陛下清修~",
+        "奴才且在边上候着，陛下随时召见！",
+        "奴才退至殿侧，屏息静气守候。",
+        "陛下专注政务，奴才就在壁旁侍奉。"
+    ]
+    private let undockQuotes = [
+        "奴才在！陛下有何御令差遣？🙇",
+        "奴才奉旨前来伴驾！",
+        "蒙陛下垂青召见，奴才万死不辞！",
+        "奴才麻溜儿赶来御前侍驾~"
+    ]
     
     private func pushBackToVisible(window: NSWindow, visibleFrame: NSRect) {
         var origin = window.frame.origin
@@ -981,7 +1070,13 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         refreshAnimationState(reason: "walkStopped")
     }
     
-    private let randomQuotes = ["奴才出来溜达溜达~", "陛下在忙吗？奴才来转转", "这空气真好！", "奴才巡视一下领地~", "好无聊啊陛下...", "奴才想玩！", "趴在地上好凉快~", "陛下需要奴才陪吗？", "奴才走累了..."]
+    private let randomQuotes = [
+        "奴才御前巡视一圈，一切承平~",
+        "御前微步，奴才为主子探探路！",
+        "奴才在殿前踱步守候，陛下有事尽请吩咐。",
+        "四下祥和，奴才伴驾踱步~",
+        "奴才微步巡视，不扰陛下圣听。"
+    ]
     
     func notify(_ text: String, level: NotificationLevel = .normal, type: NotificationType = .interaction, duration: TimeInterval? = nil) {
         let now = Date()

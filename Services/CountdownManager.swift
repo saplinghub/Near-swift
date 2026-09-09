@@ -107,10 +107,10 @@ class CountdownManager: ObservableObject {
                 
                 // 触发通知中心
                 let notification = NearNotification(
-                    message: "主人，倒计时「\(countdown.name)」到时间啦！⏰",
+                    message: "启奏陛下，倒计时「\(countdown.name)」时刻已至！⏰",
                     type: .countdown,
                     actions: [
-                        NearNotificationAction(id: "ack", title: "朕知道了", color: .nearPrimary)
+                        NearNotificationAction(id: "ack", title: "准奏", color: .nearPrimary)
                     ],
                     autoDismissDelay: 30.0
                 )

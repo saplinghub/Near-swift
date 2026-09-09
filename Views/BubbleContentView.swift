@@ -46,7 +46,7 @@ struct BubbleContentView: View {
                     .frame(minHeight: 20)
 
                 if !model.actions.isEmpty {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         ForEach(model.actions) { action in
                             Button(action: {
                                 action.action?()
@@ -54,15 +54,22 @@ struct BubbleContentView: View {
                                 Text(action.title)
                                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                                     .foregroundColor(.white)
-                                    .padding(.horizontal, 12)
+                                    .padding(.horizontal, 14)
                                     .padding(.vertical, 6)
-                                    .background(action.color.opacity(0.85))
-                                    .clipShape(Capsule())
-                                    .shadow(color: action.color.opacity(0.3), radius: 4, y: 2)
+                                    .background(
+                                        Capsule()
+                                            .fill(action.color.opacity(0.88))
+                                    )
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(Color.white.opacity(0.25), lineWidth: 0.8)
+                                    )
+                                    .shadow(color: action.color.opacity(0.25), radius: 3, y: 1.5)
                             }
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(.top, 2)
                     .padding(.bottom, 4)
                 }
             }
