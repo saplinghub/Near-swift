@@ -5,6 +5,9 @@ import SwiftUI
 class ImageQuickLookPanel: NSPanel {
     static let shared = ImageQuickLookPanel()
     
+    private var localEventMonitor: Any?
+    private var globalEventMonitor: Any?
+    
     private init() {
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 480),
@@ -55,10 +58,54 @@ class ImageQuickLookPanel: NSPanel {
         self.setFrame(NSRect(x: targetX, y: targetY, width: targetW, height: targetH), display: true)
         self.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        
+        setupEventMonitors()
     }
     
     func dismissPanel() {
+        removeEventMonitors()
         self.orderOut(nil)
+    }
+    
+    private func setupEventMonitors() {
+        removeEventMonitors()
+        
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self = self, self.isVisible else { return event }
+            if event.type == .keyDown && event.keyCode == 53 { // ESC
+                self.dismissPanel()
+                return nil
+            }
+            if event.type == .leftMouseDown || event.type == .rightMouseDown {
+                let clickLocation = NSEvent.mouseLocation
+                if !self.frame.contains(clickLocation) {
+                    self.dismissPanel()
+                    return event
+                }
+            }
+            return event
+        }
+        
+        globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self = self, self.isVisible else { return }
+            let clickLocation = NSEvent.mouseLocation
+            if !self.frame.contains(clickLocation) {
+                DispatchQueue.main.async {
+                    self.dismissPanel()
+                }
+            }
+        }
+    }
+    
+    private func removeEventMonitors() {
+        if let local = localEventMonitor {
+            NSEvent.removeMonitor(local)
+            localEventMonitor = nil
+        }
+        if let global = globalEventMonitor {
+            NSEvent.removeMonitor(global)
+            globalEventMonitor = nil
+        }
     }
 }
 
@@ -92,9 +139,6 @@ struct ImageQuickLookView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16)
                 .stroke(Color.white.opacity(0.25), lineWidth: 1)
-        )
-        .background(
-            KeyHandlerView(onEscape: onDismiss)
         )
     }
 }

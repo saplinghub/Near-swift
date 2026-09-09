@@ -6,6 +6,9 @@ class PetWindow: NSPanel {
     private var bundle: PetBundle?
     private var trackingArea: NSTrackingArea?
     
+    // 鼠标悬停计时器：等待用户停留 0.8 秒后方展开，避免鼠标快速滑过时误触闪烁
+    private var hoverShowWorkItem: DispatchWorkItem?
+    
     init(contentRect: NSRect, model: PetModel, bundle: PetBundle? = nil) {
         self.model = model
         self.bundle = bundle
@@ -58,21 +61,41 @@ class PetWindow: NSPanel {
     
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        // 鼠标移入桌宠：弹出侧向展开的剪贴板与中转卡片
-        let isLeft = model.dockEdge == .left
-        let isRight = model.dockEdge == .right
-        RadialClipboardPanel.shared.showNearPet(petFrame: self.frame, isDockedLeft: isLeft, isDockedRight: isRight)
+        
+        // 规则 1：如果此时倒计时单行输入框正在展示，则坚决不展开剪贴板面板，防止冲突
+        guard !QuickCountdownPanel.shared.isPanelVisible else { return }
+        
+        // 规则 2：鼠标移动到桌宠上方，延时 0.8 秒后平滑展开（既不会觉得慢，又杜绝了鼠标划过的误触发）
+        hoverShowWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            // 再次校验：倒计时输入框如果在这 0.8s 内被唤起，取消展开
+            if QuickCountdownPanel.shared.isPanelVisible { return }
+            
+            let isLeft = self.model.dockEdge == .left
+            let isRight = self.model.dockEdge == .right
+            RadialClipboardPanel.shared.showNearPet(petFrame: self.frame, isDockedLeft: isLeft, isDockedRight: isRight)
+        }
+        self.hoverShowWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: workItem)
     }
     
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        // 鼠标离开桌宠：延迟检查并收起
+        
+        // 取消尚未触发的展开定时器
+        hoverShowWorkItem?.cancel()
+        hoverShowWorkItem = nil
+        
+        // 鼠标离开桌宠：延迟检查并收起剪贴板面板
         RadialClipboardPanel.shared.scheduleDismiss(delay: 0.5)
     }
     
     @objc private func windowMoved() {
         PetManager.shared.handleWindowMoved()
-        // 移动桌宠时收起展开面板，防止错位
+        // 移动桌宠时取消待展开任务并收起展开面板
+        hoverShowWorkItem?.cancel()
+        hoverShowWorkItem = nil
         RadialClipboardPanel.shared.dismissImmediately()
     }
     
@@ -81,8 +104,11 @@ class PetWindow: NSPanel {
         super.mouseUp(with: event)
         PetManager.shared.finishDragging()
         
-        // 双击桌宠检测：极速呼出单行倒计时输入框
+        // 双击桌宠检测：
+        // 规则 3：双击桌宠时，无论当前是待展开还是已经展开剪贴板面板，立即强制完全收回，转而呼出倒计时输入框
         if event.clickCount == 2 {
+            hoverShowWorkItem?.cancel()
+            hoverShowWorkItem = nil
             RadialClipboardPanel.shared.dismissImmediately()
             QuickCountdownPanel.shared.showNearPet(petFrame: self.frame)
         }

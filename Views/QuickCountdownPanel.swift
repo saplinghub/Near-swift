@@ -5,6 +5,13 @@ import SwiftUI
 class QuickCountdownPanel: NSPanel {
     static let shared = QuickCountdownPanel()
     
+    private var localEventMonitor: Any?
+    private var globalEventMonitor: Any?
+    
+    var isPanelVisible: Bool {
+        return self.isVisible
+    }
+    
     private init() {
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 72),
@@ -51,12 +58,63 @@ class QuickCountdownPanel: NSPanel {
         self.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         
-        // 发送通知重置输入状态
+        setupEventMonitors()
+        
+        // 发送通知重置输入状态并自动聚焦
         NotificationCenter.default.post(name: .quickCountdownPanelDidShow, object: nil)
     }
     
     func dismissPanel() {
+        removeEventMonitors()
         self.orderOut(nil)
+    }
+    
+    // 监听全局与本地鼠标点击，点击面板外部时收回；监听 ESC 键随时收回
+    private func setupEventMonitors() {
+        removeEventMonitors()
+        
+        // 1. 本地事件监听（应用内按键或点击）
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self = self, self.isVisible else { return event }
+            
+            // ESC 键 (keyCode 53)
+            if event.type == .keyDown && event.keyCode == 53 {
+                self.dismissPanel()
+                return nil
+            }
+            
+            // 点击外部
+            if event.type == .leftMouseDown || event.type == .rightMouseDown {
+                let clickLocation = NSEvent.mouseLocation
+                if !self.frame.contains(clickLocation) {
+                    self.dismissPanel()
+                    return event
+                }
+            }
+            return event
+        }
+        
+        // 2. 全局事件监听（当用户点击应用外其它窗口时关闭）
+        globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self = self, self.isVisible else { return }
+            let clickLocation = NSEvent.mouseLocation
+            if !self.frame.contains(clickLocation) {
+                DispatchQueue.main.async {
+                    self.dismissPanel()
+                }
+            }
+        }
+    }
+    
+    private func removeEventMonitors() {
+        if let local = localEventMonitor {
+            NSEvent.removeMonitor(local)
+            localEventMonitor = nil
+        }
+        if let global = globalEventMonitor {
+            NSEvent.removeMonitor(global)
+            globalEventMonitor = nil
+        }
     }
 }
 
@@ -149,12 +207,6 @@ struct QuickCountdownInputView: View {
                 isFocused = true
             }
         }
-        // 键盘监听：ESC 退出
-        .background(
-            KeyHandlerView(onEscape: {
-                QuickCountdownPanel.shared.dismissPanel()
-            })
-        )
     }
     
     private func updatePreview(text: String) {
@@ -191,34 +243,5 @@ struct QuickCountdownInputView: View {
             type: .countdown,
             autoDismissDelay: 4.0
         ))
-    }
-}
-
-/// 拦截 ESC 按键的不可见 NSViewRepresentable
-struct KeyHandlerView: NSViewRepresentable {
-    var onEscape: () -> Void
-    
-    func makeNSView(context: Context) -> KeyView {
-        let view = KeyView()
-        view.onEscape = onEscape
-        return view
-    }
-    
-    func updateNSView(_ nsView: KeyView, context: Context) {
-        nsView.onEscape = onEscape
-    }
-    
-    class KeyView: NSView {
-        var onEscape: (() -> Void)?
-        
-        override var acceptsFirstResponder: Bool { true }
-        
-        override func keyDown(with event: NSEvent) {
-            if event.keyCode == 53 { // 53 is ESC
-                onEscape?()
-            } else {
-                super.keyDown(with: event)
-            }
-        }
     }
 }
