@@ -62,16 +62,10 @@ class PetWindow: NSPanel {
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
         
-        // 规则 1：如果此时倒计时单行输入框正在展示，则坚决不展开剪贴板面板，防止冲突
-        guard !QuickCountdownPanel.shared.isPanelVisible else { return }
-        
-        // 规则 2：鼠标移动到桌宠上方，延时 0.8 秒后平滑展开（既不会觉得慢，又杜绝了鼠标划过的误触发）
+        // 鼠标移动到桌宠上方，延时 0.8 秒后平滑展开
         hoverShowWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
-            // 再次校验：倒计时输入框如果在这 0.8s 内被唤起，取消展开
-            if QuickCountdownPanel.shared.isPanelVisible { return }
-            
             let isLeft = self.model.dockEdge == .left
             let isRight = self.model.dockEdge == .right
             RadialClipboardPanel.shared.showNearPet(petFrame: self.frame, isDockedLeft: isLeft, isDockedRight: isRight)
@@ -99,19 +93,10 @@ class PetWindow: NSPanel {
         RadialClipboardPanel.shared.dismissImmediately()
     }
     
-    // 鼠标抬起时触发吸附检查与双击检查
+    // 鼠标抬起时触发吸附检查
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
         PetManager.shared.finishDragging()
-        
-        // 双击桌宠检测：
-        // 规则 3：双击桌宠时，无论当前是待展开还是已经展开剪贴板面板，立即强制完全收回，转而呼出倒计时输入框
-        if event.clickCount == 2 {
-            hoverShowWorkItem?.cancel()
-            hoverShowWorkItem = nil
-            RadialClipboardPanel.shared.dismissImmediately()
-            QuickCountdownPanel.shared.showNearPet(petFrame: self.frame)
-        }
     }
     
     // 桌宠不抢夺键盘焦点

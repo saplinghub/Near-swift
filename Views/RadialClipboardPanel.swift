@@ -5,11 +5,13 @@ import SwiftUI
 enum ArcUnifiedItem: Identifiable {
     case drop(DropStationItem)
     case clipboard(ClipboardHistoryItem)
+    case moreButton // 仿 Dock 栏最后的展开更多按钮
     
-    var id: UUID {
+    var id: String {
         switch self {
-        case .drop(let item): return item.id
-        case .clipboard(let item): return item.id
+        case .drop(let item): return "drop_\(item.id.uuidString)"
+        case .clipboard(let item): return "clip_\(item.id.uuidString)"
+        case .moreButton: return "action_more"
         }
     }
     
@@ -17,6 +19,7 @@ enum ArcUnifiedItem: Identifiable {
         switch self {
         case .drop(let item): return item.isImage
         case .clipboard(let item): return item.type == .image
+        case .moreButton: return false
         }
     }
     
@@ -24,6 +27,7 @@ enum ArcUnifiedItem: Identifiable {
         switch self {
         case .drop(let item): return item.fileURL?.path
         case .clipboard(let item): return item.imageCachePath
+        case .moreButton: return nil
         }
     }
     
@@ -31,6 +35,7 @@ enum ArcUnifiedItem: Identifiable {
         switch self {
         case .drop(let item): return item.fileURL
         case .clipboard(let item): return item.fileURL
+        case .moreButton: return nil
         }
     }
     
@@ -38,6 +43,7 @@ enum ArcUnifiedItem: Identifiable {
         switch self {
         case .drop(let item): return item.textContent
         case .clipboard(let item): return item.textContent
+        case .moreButton: return nil
         }
     }
     
@@ -45,6 +51,7 @@ enum ArcUnifiedItem: Identifiable {
         switch self {
         case .drop(let item): return item.title
         case .clipboard(let item): return item.previewTitle
+        case .moreButton: return "展开全部文书"
         }
     }
 }
@@ -54,9 +61,9 @@ class RadialClipboardPanel: NSPanel {
     static let shared = RadialClipboardPanel()
     
     private var dismissWorkItem: DispatchWorkItem?
+    private var petOriginFrame: NSRect = .zero
     
     private init() {
-        // 面板大小足够容纳以桌宠为圆心半径约 120~130pt 的扇形展开
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 340, height: 340),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -67,7 +74,8 @@ class RadialClipboardPanel: NSPanel {
         self.backgroundColor = .clear
         self.isOpaque = false
         self.hasShadow = false
-        self.level = .floating
+        // 关键设置：置于桌宠窗口之下（.floating - 1），绝不挡住桌宠本身的鼠标拖拽！
+        self.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.floatingWindow)) - 1)
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.ignoresMouseEvents = false
     }
@@ -78,15 +86,15 @@ class RadialClipboardPanel: NSPanel {
     func showNearPet(petFrame: NSRect, isDockedLeft: Bool, isDockedRight: Bool) {
         dismissWorkItem?.cancel()
         dismissWorkItem = nil
+        self.petOriginFrame = petFrame
         
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let panelSize: CGFloat = 340
         
-        // 计算面板居中覆盖在桌宠周围，以桌宠中心为原点做极坐标扇面发散
+        // 计算面板居中覆盖在桌宠周围
         let targetX = petFrame.midX - panelSize / 2
         let targetY = petFrame.midY - panelSize / 2
         
-        // 判断开阔方向：若靠右则向左半球扇形展开；若靠左则向右半球展开；在中央则向上半球展开
         let expandDirection: ArcDirection
         if isDockedRight || petFrame.midX > screen.midX + 150 {
             expandDirection = .left
@@ -96,7 +104,11 @@ class RadialClipboardPanel: NSPanel {
             expandDirection = .top
         }
         
-        let rootView = ArcFanContentView(expandDirection: expandDirection)
+        let rootView = ArcFanContentView(expandDirection: expandDirection, onShowMore: { [weak self] in
+            guard let self = self else { return }
+            self.dismissImmediately()
+            ClipboardHistoryModalPanel.shared.showNearPet(petFrame: self.petOriginFrame)
+        })
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
         self.contentView = hostingView
@@ -133,23 +145,29 @@ enum ArcDirection {
 /// 弧形扇面容器视图
 struct ArcFanContentView: View {
     let expandDirection: ArcDirection
+    var onShowMore: () -> Void
+    
     @ObservedObject var clipboardMgr = ClipboardManager.shared
     @ObservedObject var dropMgr = DropStationManager.shared
     
     @State private var isExpanded: Bool = false
-    @State private var hoveredItemId: UUID? = nil
+    @State private var hoveredItemId: String? = nil
     
-    // 获取最近前 6 项展示
+    // 获取最近前 4~5 项展示，最后追加一个“展开更多”按钮
     private var unifiedItems: [ArcUnifiedItem] {
         var list: [ArcUnifiedItem] = []
         for d in dropMgr.items {
             list.append(.drop(d))
         }
         for c in clipboardMgr.history {
-            if list.count >= 6 { break }
+            if list.count >= 4 { break }
             list.append(.clipboard(c))
         }
-        return Array(list.prefix(6))
+        // 如果总数较多或者哪怕只有少量，也可以带上展开全部入口
+        let topList = Array(list.prefix(4))
+        var result = topList
+        result.append(.moreButton)
+        return result
     }
     
     var body: some View {
@@ -157,43 +175,31 @@ struct ArcFanContentView: View {
             let items = unifiedItems
             let count = items.count
             
-            if count > 0 {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    let coord = calculateArcOffset(index: index, total: count, direction: expandDirection)
-                    
-                    ArcItemBubble(
-                        item: item,
-                        isHovered: hoveredItemId == item.id,
-                        onHoverChange: { h in
-                            if h {
-                                hoveredItemId = item.id
-                                RadialClipboardPanel.shared.cancelDismiss()
-                            } else if hoveredItemId == item.id {
-                                hoveredItemId = nil
-                            }
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                let coord = calculateArcOffset(index: index, total: count, direction: expandDirection)
+                
+                ArcItemBubble(
+                    item: item,
+                    isHovered: hoveredItemId == item.id,
+                    onHoverChange: { h in
+                        if h {
+                            hoveredItemId = item.id
+                            RadialClipboardPanel.shared.cancelDismiss()
+                        } else if hoveredItemId == item.id {
+                            hoveredItemId = nil
                         }
-                    )
-                    // 弹簧物理位移：未展开时在圆心，展开后弹射到扇面弧线位置
-                    .offset(x: isExpanded ? coord.x : 0, y: isExpanded ? coord.y : 0)
-                    .scaleEffect(isExpanded ? (hoveredItemId == item.id ? 1.18 : 1.0) : 0.1)
-                    .opacity(isExpanded ? 1.0 : 0.0)
-                    .animation(
-                        .spring(response: 0.38, dampingFraction: 0.66)
-                        .delay(Double(index) * 0.04),
-                        value: isExpanded
-                    )
-                    .animation(.spring(response: 0.2, dampingFraction: 0.7), value: hoveredItemId)
-                }
-            } else {
-                // 空状态气泡
-                Text("暂无文书")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.black.opacity(0.6)))
-                    .offset(y: -45)
-                    .opacity(isExpanded ? 1.0 : 0.0)
+                    },
+                    onTriggerMore: onShowMore
+                )
+                .offset(x: isExpanded ? coord.x : 0, y: isExpanded ? coord.y : 0)
+                .scaleEffect(isExpanded ? (hoveredItemId == item.id ? 1.18 : 1.0) : 0.1)
+                .opacity(isExpanded ? 1.0 : 0.0)
+                .animation(
+                    .spring(response: 0.38, dampingFraction: 0.66)
+                    .delay(Double(index) * 0.04),
+                    value: isExpanded
+                )
+                .animation(.spring(response: 0.2, dampingFraction: 0.7), value: hoveredItemId)
             }
         }
         .frame(width: 340, height: 340)
@@ -212,37 +218,28 @@ struct ArcFanContentView: View {
         }
     }
     
-    /// 计算扇面极坐标偏移
+    /// 计算扇面极坐标偏移：加入最大间距限制（解决少量项中间过空旷问题）
     private func calculateArcOffset(index: Int, total: Int, direction: ArcDirection) -> CGPoint {
-        let radius: CGFloat = 115.0 // 扇面半径
+        let radius: CGFloat = 110.0 // 扇面半径
         
-        let startAngle: Double
-        let endAngle: Double
+        // 每个条目之间的理想角跨度（约 26 度，避免相隔太远空荡）
+        let angleStepMax: Double = 26.0 * .pi / 180.0
         
+        let centerAngle: Double
         switch direction {
         case .left:
-            // 向左侧半圆喷涌展开 (从 110度 到 250度)
-            startAngle = 115.0 * .pi / 180.0
-            endAngle = 245.0 * .pi / 180.0
+            centerAngle = 180.0 * .pi / 180.0 // 向正左方
         case .right:
-            // 向右侧半圆喷涌展开 (从 -65度 到 65度)
-            startAngle = -65.0 * .pi / 180.0
-            endAngle = 65.0 * .pi / 180.0
+            centerAngle = 0.0 // 向正右方
         case .top:
-            // 向上半圆喷涌展开 (从 30度 到 150度)
-            startAngle = 35.0 * .pi / 180.0
-            endAngle = 145.0 * .pi / 180.0
+            centerAngle = 90.0 * .pi / 180.0 // 向正上方
         }
         
-        let angle: Double
-        if total == 1 {
-            angle = (startAngle + endAngle) / 2.0
-        } else {
-            let step = (endAngle - startAngle) / Double(total - 1)
-            angle = startAngle + step * Double(index)
-        }
+        let totalSpan = min(angleStepMax * Double(max(1, total - 1)), 130.0 * .pi / 180.0)
+        let startAngle = centerAngle - totalSpan / 2.0
+        let step = total > 1 ? (totalSpan / Double(total - 1)) : 0.0
+        let angle = startAngle + step * Double(index)
         
-        // macOS 坐标系 Y 轴向上，cos 为 X 偏移，sin 为 Y 偏移
         let x = CGFloat(cos(angle)) * radius
         let y = CGFloat(sin(angle)) * radius
         
@@ -250,11 +247,12 @@ struct ArcFanContentView: View {
     }
 }
 
-/// 扇面圆形独立卡片组件（带阴影、外边框与悬浮小标题）
+/// 扇面圆形独立卡片组件
 struct ArcItemBubble: View {
     let item: ArcUnifiedItem
     let isHovered: Bool
     var onHoverChange: (Bool) -> Void
+    var onTriggerMore: () -> Void
     
     var body: some View {
         VStack(spacing: 4) {
@@ -268,25 +266,46 @@ struct ArcItemBubble: View {
                             .stroke(isHovered ? Color.nearPrimary : Color.white.opacity(0.4), lineWidth: isHovered ? 1.8 : 1)
                     )
                 
-                // 内部图标或缩略图
-                if item.isImage, let path = item.imagePath, let img = NSImage(contentsOfFile: path) {
-                    Image(nsImage: img)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 38, height: 38)
-                        .clipShape(Circle())
-                } else if item.fileURL != nil {
-                    Image(systemName: "doc.fill")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.orange)
-                } else {
-                    Image(systemName: "text.quote")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.blue)
+                switch item {
+                case .moreButton:
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(.nearPrimary)
+                case .drop:
+                    if item.isImage, let path = item.imagePath, let img = NSImage(contentsOfFile: path) {
+                        Image(nsImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 38, height: 38)
+                            .clipShape(Circle())
+                    } else if item.fileURL != nil {
+                        Image(systemName: "doc.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.orange)
+                    } else {
+                        Image(systemName: "text.quote")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.orange)
+                    }
+                case .clipboard:
+                    if item.isImage, let path = item.imagePath, let img = NSImage(contentsOfFile: path) {
+                        Image(nsImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 38, height: 38)
+                            .clipShape(Circle())
+                    } else if item.fileURL != nil {
+                        Image(systemName: "doc.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.green)
+                    } else {
+                        Image(systemName: "text.quote")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.blue)
+                    }
                 }
             }
             
-            // 悬停时在气泡下方浮现极简磨砂小标题
             if isHovered {
                 Text(item.title)
                     .font(.system(size: 10, weight: .bold))
@@ -305,48 +324,53 @@ struct ArcItemBubble: View {
         .onHover { h in
             onHoverChange(h)
         }
-        // 严格遵循左键单击统一规范
         .onTapGesture {
             handleLeftClick()
         }
-        // 严格遵循右键单击操作规范
         .contextMenu {
-            Button("复制到剪贴板") {
-                copyToClipboard()
-            }
-            if item.isImage, let path = item.imagePath {
-                Button("全屏大图预览") {
-                    RadialClipboardPanel.shared.dismissImmediately()
-                    ImageQuickLookPanel.shared.show(imagePath: path)
+            if case .moreButton = item {
+                Button("展开全部文书") {
+                    onTriggerMore()
                 }
-            }
-            if let url = item.fileURL {
-                Button("在访达中显示") {
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
+            } else {
+                Button("复制到剪贴板") {
+                    copyToClipboard()
                 }
-            }
-            Divider()
-            Button("移除此项", role: .destructive) {
-                removeItem()
+                if item.isImage, let path = item.imagePath {
+                    Button("全屏大图预览") {
+                        RadialClipboardPanel.shared.dismissImmediately()
+                        ImageQuickLookPanel.shared.show(imagePath: path)
+                    }
+                }
+                if let url = item.fileURL {
+                    Button("在访达中显示") {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                }
+                Divider()
+                Button("移除此项", role: .destructive) {
+                    removeItem()
+                }
             }
         }
-        // 支持向外拖拽
         .onDrag {
             provideDragItem()
         }
     }
     
     private func handleLeftClick() {
+        if case .moreButton = item {
+            onTriggerMore()
+            return
+        }
+        
         RadialClipboardPanel.shared.dismissImmediately()
         
         if item.isImage, let path = item.imagePath {
-            // 图片：弹出大图毛玻璃快速预览
             ImageQuickLookPanel.shared.show(imagePath: path)
         } else if let url = item.fileURL {
-            // 文件：直接打开
             NSWorkspace.shared.open(url)
         } else if let text = item.textContent {
-            // 文本：复制到剪贴板
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
             NotificationManager.shared.post(NearNotification(
@@ -377,6 +401,8 @@ struct ArcItemBubble: View {
             DropStationManager.shared.removeItem(id: d.id)
         case .clipboard(let c):
             ClipboardManager.shared.deleteItem(id: c.id)
+        case .moreButton:
+            break
         }
     }
     

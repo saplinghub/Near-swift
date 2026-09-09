@@ -1192,7 +1192,7 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         PetCommandServer.shared.stop()
         monitor?.stopMonitoring()
         RadialClipboardPanel.shared.dismissImmediately()
-        QuickCountdownPanel.shared.dismissPanel()
+        ClipboardHistoryModalPanel.shared.dismissPanel()
         ImageQuickLookPanel.shared.dismissPanel()
         bubbleWindow?.orderOut(nil)
         petWindow?.orderOut(nil)
