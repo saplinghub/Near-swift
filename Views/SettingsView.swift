@@ -1025,6 +1025,95 @@ struct SettingsView: View {
                 .background(Color.white)
                 .cornerRadius(12)
                 .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+                
+                // 随行文书阁（剪贴板 & 中转站）存储与设置
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        Image(systemName: "tray.full.fill")
+                            .foregroundColor(.nearPrimary)
+                        Text("随行文书阁设置 (剪贴板 & 中转站)")
+                            .font(.headline)
+                    }
+                    
+                    VStack(spacing: 12) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("缓存与存储说明")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(.nearTextPrimary)
+                                Text("暂存文件仅引用原文件路径，不产生任何额外硬盘复制占用；仅剪贴板中的截图产生极小缩略图缓存。")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary)
+                                    .lineSpacing(2)
+                            }
+                            Spacer()
+                        }
+                        
+                        Divider()
+                        
+                        HStack {
+                            Text("剪贴板缩略图占用")
+                                .font(.system(size: 13))
+                            Spacer()
+                            Text(ClipboardManager.shared.getCacheSizeString())
+                                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                .foregroundColor(.nearPrimary)
+                        }
+                        
+                        HStack {
+                            Text("当前文书数量")
+                                .font(.system(size: 13))
+                            Spacer()
+                            Text("剪贴 \(ClipboardManager.shared.history.count) 条 · 中转 \(DropStationManager.shared.items.count) 件")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                        }
+                        
+                        Divider()
+                        
+                        HStack(spacing: 12) {
+                            Button(action: {
+                                ClipboardManager.shared.clearUnpinnedHistory()
+                                showSaveFeedback(message: "已清空未置顶剪贴记录")
+                            }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "trash")
+                                    Text("清理未置顶剪贴")
+                                }
+                                .font(.system(size: 12))
+                                .foregroundColor(.nearTextPrimary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color(hex: "#F1F5F9"))
+                                .cornerRadius(6)
+                            }
+                            .buttonStyle(.plain)
+                            
+                            Button(action: {
+                                DropStationManager.shared.clearAll()
+                                showSaveFeedback(message: "已清空中转站")
+                            }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "trash")
+                                    Text("清空中转站")
+                                }
+                                .font(.system(size: 12))
+                                .foregroundColor(.nearHoverRed)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.red.opacity(0.08))
+                                .cornerRadius(6)
+                            }
+                            .buttonStyle(.plain)
+                            
+                            Spacer()
+                        }
+                    }
+                }
+                .padding(16)
+                .background(Color.white)
+                .cornerRadius(12)
+                .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
             }
             
             // Other settings could go here

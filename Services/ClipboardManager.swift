@@ -217,6 +217,43 @@ class ClipboardManager: ObservableObject {
         self.lastChangeCount = pasteboard.changeCount
     }
     
+    func clearUnpinnedHistory() {
+        let toRemove = history.filter { !$0.isPinned }
+        for item in toRemove {
+            if let path = item.imageCachePath {
+                try? fileManager.removeItem(atPath: path)
+            }
+        }
+        history.removeAll { !$0.isPinned }
+        saveHistory()
+        NotificationManager.shared.post(NearNotification(
+            message: "已为陛下清理未置顶的历史剪贴记录！",
+            type: .system,
+            autoDismissDelay: 3.0
+        ))
+    }
+    
+    /// 计算剪贴板图片缓存占用大小
+    func getCacheSizeString() -> String {
+        guard let files = try? fileManager.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: [.fileSizeKey]) else {
+            return "0 KB"
+        }
+        var totalBytes: Int64 = 0
+        for file in files {
+            if let attrs = try? fileManager.attributesOfItem(atPath: file.path),
+               let size = attrs[.size] as? Int64 {
+                totalBytes += size
+            }
+        }
+        if totalBytes < 1024 {
+            return "\(totalBytes) B"
+        } else if totalBytes < 1024 * 1024 {
+            return String(format: "%.1f KB", Double(totalBytes) / 1024.0)
+        } else {
+            return String(format: "%.1f MB", Double(totalBytes) / (1024.0 * 1024.0))
+        }
+    }
+    
     private func saveHistory() {
         guard let data = try? JSONEncoder().encode(history) else { return }
         try? data.write(to: dataFile)

@@ -8,9 +8,13 @@ class ClipboardHistoryModalPanel: NSPanel {
     private var localMonitor: Any?
     private var globalMonitor: Any?
     
+    private var isDraggingWindow = false
+    private var dragInitialMouseLoc: NSPoint = .zero
+    private var dragInitialWindowOrigin: NSPoint = .zero
+
     private init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 520),
+            contentRect: NSRect(x: 0, y: 0, width: 340, height: 500),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -21,6 +25,7 @@ class ClipboardHistoryModalPanel: NSPanel {
         self.hasShadow = true
         self.level = .floating
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        self.isMovableByWindowBackground = true
         
         let hostingView = NSHostingView(rootView: ClipboardHistoryModalView())
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
@@ -32,8 +37,8 @@ class ClipboardHistoryModalPanel: NSPanel {
     
     func showNearPet(petFrame: NSRect) {
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let w: CGFloat = 420
-        let h: CGFloat = 520
+        let w: CGFloat = 340
+        let h: CGFloat = 500
         
         var targetX = petFrame.midX - w / 2
         var targetY = petFrame.maxY + 15
@@ -95,9 +100,9 @@ class ClipboardHistoryModalPanel: NSPanel {
 /// 分类标签
 enum ModalFilterTab: String, CaseIterable {
     case all = "全部"
-    case drop = "暂存中转"
-    case clipboard = "剪贴板"
-    case pinned = "常用置顶"
+    case drop = "中转"
+    case clipboard = "剪贴"
+    case pinned = "置顶"
 }
 
 /// 完整毛玻璃现代弹窗视图
@@ -108,6 +113,7 @@ struct ClipboardHistoryModalView: View {
     @State private var searchText: String = ""
     @State private var selectedTab: ModalFilterTab = .all
     @State private var hoveredRowId: String? = nil
+    @State private var showClearConfirm: Bool = false
     
     // 过滤中转数据
     var filteredDrop: [DropStationItem] {
@@ -141,61 +147,68 @@ struct ClipboardHistoryModalView: View {
     
     var body: some View {
         VStack(spacing: 0) {
-            // MARK: - 顶部标题与快速搜索栏
+            // MARK: - 顶部标题与快速搜索栏（支持全区域拖动）
             VStack(spacing: 10) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     // 渐变图标
                     ZStack {
                         Circle()
                             .fill(LinearGradient(colors: [.nearPrimary, .nearSecondary], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 26, height: 26)
+                            .frame(width: 24, height: 24)
                         Image(systemName: "tray.full.fill")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(.white)
                     }
                     
                     Text("随行文书阁")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.primary)
                     
-                    Text("剪贴历史 & 中转站")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                    
                     Spacer()
+                    
+                    // 一键清理未置顶文书
+                    Button(action: {
+                        showClearConfirm = true
+                    }) {
+                        Image(systemName: "trash.circle")
+                            .font(.system(size: 15))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("一键清理未置顶的历史剪贴与中转站")
                     
                     // 关闭按钮
                     Button(action: {
                         ClipboardHistoryModalPanel.shared.dismissPanel()
                     }) {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 16))
+                            .font(.system(size: 15))
                             .foregroundColor(.secondary.opacity(0.6))
                     }
                     .buttonStyle(.plain)
                 }
                 
                 // 搜索框
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .foregroundColor(.secondary)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                     
-                    TextField("检索文本、图片与中转文件...", text: $searchText)
+                    TextField("检索文本、图片与文书...", text: $searchText)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                     
                     if !searchText.isEmpty {
                         Button(action: { searchText = "" }) {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundColor(.secondary)
-                                .font(.system(size: 12))
+                                .font(.system(size: 11))
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
                 .background(
                     RoundedRectangle(cornerRadius: 8)
                         .fill(Color(NSColor.controlBackgroundColor).opacity(0.5))
@@ -206,7 +219,7 @@ struct ClipboardHistoryModalView: View {
                 )
                 
                 // 分类切换胶囊 Tab
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     ForEach(ModalFilterTab.allCases, id: \.self) { tab in
                         Button(action: {
                             withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) {
@@ -216,8 +229,8 @@ struct ClipboardHistoryModalView: View {
                             Text(tab.rawValue)
                                 .font(.system(size: 11, weight: selectedTab == tab ? .semibold : .regular))
                                 .foregroundColor(selectedTab == tab ? .white : .secondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3)
                                 .background(
                                     Capsule()
                                         .fill(selectedTab == tab ? Color.nearPrimary : Color.clear)
@@ -226,41 +239,26 @@ struct ClipboardHistoryModalView: View {
                         .buttonStyle(.plain)
                     }
                     Spacer()
-                    
-                    // 批量清空按钮
-                    if !dropMgr.items.isEmpty && (selectedTab == .all || selectedTab == .drop) {
-                        Button(action: {
-                            dropMgr.clearAll()
-                        }) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "trash")
-                                Text("清空中转")
-                            }
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
             
             Divider().opacity(0.4)
             
             // MARK: - 滚动内容列表
             ScrollView {
-                LazyVStack(spacing: 8) {
+                LazyVStack(spacing: 6) {
                     // 1. 中转站板块
                     if !filteredDrop.isEmpty {
                         HStack {
                             Label("暂存文书 (\(filteredDrop.count))", systemImage: "arrow.down.doc.fill")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(.orange)
                             Spacer()
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 6)
                         .padding(.top, 4)
                         
                         ForEach(filteredDrop) { item in
@@ -278,11 +276,11 @@ struct ClipboardHistoryModalView: View {
                     if !filteredClipboard.isEmpty {
                         HStack {
                             Label("剪贴历史 (\(filteredClipboard.count))", systemImage: "clock.arrow.circlepath")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(.nearPrimary)
                             Spacer()
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 6)
                         .padding(.top, filteredDrop.isEmpty ? 4 : 8)
                         
                         ForEach(filteredClipboard) { item in
@@ -298,23 +296,23 @@ struct ClipboardHistoryModalView: View {
                     
                     // 3. 空态展示
                     if filteredDrop.isEmpty && filteredClipboard.isEmpty {
-                        VStack(spacing: 12) {
+                        VStack(spacing: 10) {
                             Image(systemName: "doc.text.magnifyingglass")
-                                .font(.system(size: 34))
+                                .font(.system(size: 30))
                                 .foregroundColor(.secondary.opacity(0.35))
                             
-                            Text(searchText.isEmpty ? "暂无文书记录\n拖放文件到桌宠身上或在其他地方复制即可收录" : "未找到匹配的文书")
-                                .font(.system(size: 12))
+                            Text(searchText.isEmpty ? "暂无文书记录\n拖放文件到桌宠或复制即可收录" : "未找到匹配的文书")
+                                .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
                                 .lineSpacing(3)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 60)
+                        .padding(.vertical, 50)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
             }
             
             Divider().opacity(0.4)
@@ -327,31 +325,31 @@ struct ClipboardHistoryModalView: View {
                 
                 Spacer()
                 
-                HStack(spacing: 12) {
+                HStack(spacing: 8) {
                     Text("单击复制/打开")
                         .font(.system(size: 10))
-                        .foregroundColor(.secondary.opacity(0.8))
+                        .foregroundColor(.secondary.opacity(0.7))
                     
-                    Text("ESC 或点击外部退出")
+                    Text("ESC退出")
                         .font(.system(size: 10))
-                        .foregroundColor(.secondary.opacity(0.8))
+                        .foregroundColor(.secondary.opacity(0.7))
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
             .background(Color(NSColor.controlBackgroundColor).opacity(0.2))
         }
-        .frame(width: 420, height: 520)
+        .frame(width: 340, height: 500)
         .background(
             ZStack {
                 // 系统原生高质量磨砂毛玻璃
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
                 
-                // 优雅双层微边框与极轻微渐变光晕
-                RoundedRectangle(cornerRadius: 18)
+                // 优雅细腻浅白渐变描边
+                RoundedRectangle(cornerRadius: 16)
                     .stroke(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.28), Color.white.opacity(0.08)],
+                            colors: [Color.white.opacity(0.35), Color.white.opacity(0.1)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
@@ -359,8 +357,16 @@ struct ClipboardHistoryModalView: View {
                     )
             }
         )
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .shadow(color: Color.black.opacity(0.24), radius: 24, x: 0, y: 10)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .alert("确定一键清理文书吗？", isPresented: $showClearConfirm) {
+            Button("确认清理", role: .destructive) {
+                clipboardMgr.clearUnpinnedHistory()
+                dropMgr.clearAll()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将清空所有临时中转文件，以及剪贴板中未置顶的历史记录（已置顶的文书将安全保留）。")
+        }
     }
 }
 
