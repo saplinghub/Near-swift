@@ -30,8 +30,49 @@ class HealthManager: ObservableObject {
     @Published var waterCount: Int = 0
     @Published var standCount: Int = 0
     
+    // 自适应人体工学伏案时长追踪
+    @Published var continuousDeskSeconds: TimeInterval = 0
+    private var lastActiveTime: Date = Date()
+    private var wasAway: Bool = false
+    
     private init() {
         loadTodayStats()
+    }
+    
+    /// 获取 macOS 全局用户空闲秒数
+    func getSystemIdleSeconds() -> Double {
+        let anyInputEventType = CGEventType(rawValue: ~0)!
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInputEventType)
+    }
+    
+    /// 自适应工位状态脉冲检测（建议每 30 秒~1 分钟调用一次）
+    /// - returns: 如果用户离席 > 5 分钟后刚回到工位，返回 true，供进言欢迎
+    func updateAdaptiveDeskTime(stepSeconds: TimeInterval) -> Bool {
+        let idleSec = getSystemIdleSeconds()
+        
+        // 如果系统空闲超过 5 分钟 (300s)，判定用户离开工位
+        if idleSec >= 300.0 {
+            wasAway = true
+            continuousDeskSeconds = 0 // 伏案时长自动归零
+            return false
+        }
+        
+        // 用户处于在岗活跃状态
+        var justReturned = false
+        if wasAway {
+            wasAway = false
+            continuousDeskSeconds = 0
+            justReturned = true
+        } else {
+            continuousDeskSeconds += stepSeconds
+        }
+        
+        return justReturned
+    }
+    
+    /// 手动重置伏案时长（如站立微步后）
+    func resetContinuousDeskTime() {
+        continuousDeskSeconds = 0
     }
     
     /// 加载今日统计数据
@@ -57,6 +98,7 @@ class HealthManager: ObservableObject {
             waterCount += 1
         } else if type == "stand" {
             standCount += 1
+            resetContinuousDeskTime()
         }
     }
     
@@ -86,8 +128,7 @@ class HealthManager: ObservableObject {
         return "📜 今日起居实录：\n陛下今日\(waterMsg)\n\(standMsg)\n愿陛下龙体永康，神采奕奕！"
     }
     
-    /// 保留所有健康日志（不再自动清理）
     func cleanupOldLogs() {
-        // 健康数据价值较高，默认永久保留，不再执行删除操作
+        // 健康数据价值较高，默认永久保留
     }
 }

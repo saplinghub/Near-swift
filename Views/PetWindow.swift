@@ -4,6 +4,7 @@ import SwiftUI
 class PetWindow: NSPanel {
     private var model: PetModel
     private var bundle: PetBundle?
+    private var trackingArea: NSTrackingArea?
     
     init(contentRect: NSRect, model: PetModel, bundle: PetBundle? = nil) {
         self.model = model
@@ -25,29 +26,117 @@ class PetWindow: NSPanel {
         self.level = .floating 
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         
-        // 现在整个窗口都是宠物，可以直接允许背景拖拽
+        // 允许背景拖拽
         self.isMovableByWindowBackground = true
+        self.acceptsMouseMovedEvents = true
         
         let petView = PetContentView(model: model, bundle: bundle)
-        let hostingView = NSHostingView(rootView: petView)
+        let hostingView = PetHostingView(rootView: petView, window: self)
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
         self.contentView = hostingView
         
-        // 监听移动以同步气泡
+        // 监听移动以同步气泡与侧向面板
         NotificationCenter.default.addObserver(self, selector: #selector(windowMoved), name: NSWindow.didMoveNotification, object: self)
+        
+        setupTrackingArea()
+    }
+    
+    private func setupTrackingArea() {
+        guard let view = self.contentView else { return }
+        if let old = trackingArea {
+            view.removeTrackingArea(old)
+        }
+        let area = NSTrackingArea(
+            rect: view.bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        view.addTrackingArea(area)
+        self.trackingArea = area
+    }
+    
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        // 鼠标移入桌宠：弹出侧向展开的剪贴板与中转卡片
+        let isLeft = model.dockEdge == .left
+        let isRight = model.dockEdge == .right
+        RadialClipboardPanel.shared.showNearPet(petFrame: self.frame, isDockedLeft: isLeft, isDockedRight: isRight)
+    }
+    
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        // 鼠标离开桌宠：延迟检查并收起
+        RadialClipboardPanel.shared.scheduleDismiss(delay: 0.5)
     }
     
     @objc private func windowMoved() {
         PetManager.shared.handleWindowMoved()
+        // 移动桌宠时收起展开面板，防止错位
+        RadialClipboardPanel.shared.dismissImmediately()
     }
     
-    // 鼠标抬起时触发吸附检查
+    // 鼠标抬起时触发吸附检查与双击检查
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
         PetManager.shared.finishDragging()
+        
+        // 双击桌宠检测：极速呼出单行倒计时输入框
+        if event.clickCount == 2 {
+            RadialClipboardPanel.shared.dismissImmediately()
+            QuickCountdownPanel.shared.showNearPet(petFrame: self.frame)
+        }
     }
     
-    // 作为一个桌宠，不应该抢夺用户的键盘焦点
+    // 桌宠不抢夺键盘焦点
     override var canBecomeKey: Bool { return false }
     override var canBecomeMain: Bool { return false }
+}
+
+/// 自定义 HostingView 处理拖拽中转站（NSView 原生实现 NSDraggingDestination）
+class PetHostingView<Content: View>: NSHostingView<Content> {
+    weak var targetWindow: PetWindow?
+    
+    init(rootView: Content, window: PetWindow) {
+        self.targetWindow = window
+        super.init(rootView: rootView)
+        self.registerForDraggedTypes([.fileURL, .string, .tiff, .png])
+    }
+    
+    @MainActor required dynamic init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+    
+    @MainActor required dynamic init(rootView: Content) {
+        super.init(rootView: rootView)
+    }
+    
+    // MARK: - NSDraggingDestination
+    
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let pboard = sender.draggingPasteboard
+        if let types = pboard.types, !types.isEmpty {
+            PetManager.shared.saySomething(text: "陛下要暂存此物？交给奴才便是！📦", type: .system)
+            return .copy
+        }
+        return []
+    }
+    
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let pboard = sender.draggingPasteboard
+        
+        // 1. 尝试接收文件
+        if let urls = pboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL], !urls.isEmpty {
+            DropStationManager.shared.storeFiles(urls: urls)
+            return true
+        }
+        
+        // 2. 尝试接收文本
+        if let string = pboard.string(forType: .string), !string.isEmpty {
+            DropStationManager.shared.storeText(string)
+            return true
+        }
+        
+        return false
+    }
 }

@@ -7,7 +7,7 @@ class StatusBarManager: NSObject, NSWindowDelegate, NSMenuDelegate {
     
     private var statusItem: NSStatusItem
     private var window: NSWindow?
-    private var countdownManager: CountdownManager
+    let countdownManager: CountdownManager
     private var aiService: AIService
     private var storageManager: StorageManager
     private var systemMonitor: SystemMonitor

@@ -2,6 +2,10 @@ import Foundation
 import Combine
 
 class CountdownManager: ObservableObject {
+    static var shared: CountdownManager? {
+        StatusBarManager.shared?.countdownManager
+    }
+    
     @Published var countdowns: [CountdownEvent] = []
     @Published var pinnedCountdown: CountdownEvent?
     @Published var activeCountdowns: [CountdownEvent] = []

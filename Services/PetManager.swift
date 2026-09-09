@@ -684,6 +684,19 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         let hour = calendar.component(.hour, from: now)
         let minute = calendar.component(.minute, from: now)
 
+        // 自适应人体工学脉冲结算：检查是否离开工位归来
+        let justReturned = HealthManager.shared.updateAdaptiveDeskTime(stepSeconds: 60.0)
+        if justReturned {
+            // 顺延站立与喝水提醒，并进言体贴问候
+            lastStandReminderTime = now
+            NotificationManager.shared.post(NearNotification(
+                message: "陛下活动归来，圣容焕发！奴才继续御前侍奉~ 🍵",
+                type: .health,
+                autoDismissDelay: 4.0
+            ))
+            return
+        }
+
         // 1. 每日总结触发 (17:30 左右)
         if hour == 17 && minute >= 30 && minute <= 35 {
             if !isDailySummaryShown {
@@ -701,6 +714,11 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
             isDailySummaryShown = false
         }
 
+        // 错峰进言防护：如果陛下此刻正处键盘高频输入爆发期（frequency > 80），智能顺延提醒 3 分钟，不打断思路
+        if let intent = intentMonitor, intent.flushInputFrequency() > 80 {
+            return
+        }
+
         // 2. 定时健康提醒：喝水（每 60 分钟）
         let waterInterval: TimeInterval = 3600 // 1 小时
         if now.timeIntervalSince(lastWaterReminderTime) > waterInterval {
@@ -708,11 +726,13 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
             lastWaterReminderTime = now
         }
 
-        // 3. 定时健康提醒：站立（每 45 分钟，与喝水错开）
+        // 3. 自适应站立提醒：真实连续伏案满 45 分钟（2700s）才提醒，离席离开自动不累计
+        let continuousDesk = HealthManager.shared.continuousDeskSeconds
         let standInterval: TimeInterval = 2700 // 45 分钟
-        if now.timeIntervalSince(lastStandReminderTime) > standInterval {
+        if (continuousDesk >= standInterval || now.timeIntervalSince(lastStandReminderTime) > standInterval * 1.5) {
             showStandReminder()
             lastStandReminderTime = now
+            HealthManager.shared.resetContinuousDeskTime()
         }
     }
 
@@ -1171,6 +1191,9 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         PetCommandServer.shared.onCommand = nil
         PetCommandServer.shared.stop()
         monitor?.stopMonitoring()
+        RadialClipboardPanel.shared.dismissImmediately()
+        QuickCountdownPanel.shared.dismissPanel()
+        ImageQuickLookPanel.shared.dismissPanel()
         bubbleWindow?.orderOut(nil)
         petWindow?.orderOut(nil)
         petWindow = nil

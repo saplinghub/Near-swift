@@ -1,0 +1,86 @@
+import Foundation
+import AppKit
+import Combine
+
+/// 暂存中转项模型
+struct DropStationItem: Identifiable, Codable {
+    let id: UUID
+    let title: String
+    let fileURL: URL?
+    let textContent: String?
+    let isImage: Bool
+    let addedAt: Date
+    
+    init(id: UUID = UUID(), title: String, fileURL: URL? = nil, textContent: String? = nil, isImage: Bool = false, addedAt: Date = Date()) {
+        self.id = id
+        self.title = title
+        self.fileURL = fileURL
+        self.textContent = textContent
+        self.isImage = isImage
+        self.addedAt = addedAt
+    }
+}
+
+/// 全局临时中转站管理器
+class DropStationManager: ObservableObject {
+    static let shared = DropStationManager()
+    
+    @Published var items: [DropStationItem] = []
+    
+    private init() {}
+    
+    /// 暂存文件列表
+    func storeFiles(urls: [URL]) {
+        for url in urls {
+            let isImg = ["png", "jpg", "jpeg", "gif", "webp", "tiff", "heic"].contains(url.pathExtension.lowercased())
+            let item = DropStationItem(
+                title: url.lastPathComponent,
+                fileURL: url,
+                isImage: isImg
+            )
+            items.insert(item, at: 0)
+        }
+        
+        let count = urls.count
+        NotificationManager.shared.post(NearNotification(
+            message: count == 1 ? "奴才已替陛下接下文书「\(urls[0].lastPathComponent)」！随时听候取用~" : "奴才已接下 \(count) 卷奏折画卷，随时听候御取！",
+            type: .system,
+            autoDismissDelay: 4.0
+        ))
+    }
+    
+    /// 暂存文本
+    func storeText(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        
+        let preview = trimmed.count > 20 ? String(trimmed.prefix(20)) + "..." : trimmed
+        let item = DropStationItem(
+            title: preview,
+            textContent: trimmed,
+            isImage: false
+        )
+        items.insert(item, at: 0)
+        
+        NotificationManager.shared.post(NearNotification(
+            message: "奴才已手抄墨宝「\(preview)」，随时听凭传阅~",
+            type: .system,
+            autoDismissDelay: 4.0
+        ))
+    }
+    
+    /// 移除中转项
+    func removeItem(id: UUID) {
+        items.removeAll { $0.id == id }
+    }
+    
+    /// 清空中转站
+    func clearAll() {
+        items.removeAll()
+        NotificationManager.shared.post(NearNotification(
+            message: "启奏陛下，中转文卷已悉数清空销毁！",
+            type: .system,
+            autoDismissDelay: 3.0
+        ))
+    }
+}
