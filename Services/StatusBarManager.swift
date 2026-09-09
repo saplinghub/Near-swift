@@ -300,16 +300,30 @@ class StatusBarManager: NSObject, NSWindowDelegate, NSMenuDelegate {
     private func updatePinnedTitle() {
         guard let button = statusItem.button else { return }
         
-        if let pinned = countdownManager.pinnedCountdown {
-            if pinned.isCompleted {
+        // 优先显示置顶，次之显示活跃倒计时
+        let currentCountdown = countdownManager.pinnedCountdown ?? countdownManager.activeCountdowns.first
+        
+        if let current = currentCountdown {
+            if current.isCompleted {
                 button.title = ""
-                // 异步处理，避免在更新 UI 时修改数据导致的刷新循环
                 DispatchQueue.main.async {
-                    self.countdownManager.unpinIfExpired(id: pinned.id)
+                    self.countdownManager.unpinIfExpired(id: current.id)
                 }
             } else {
-                let days = pinned.daysRemaining
-                button.title = " \(days)天" 
+                let diff = current.targetDate.timeIntervalSince(Date())
+                if diff <= 0 {
+                    button.title = ""
+                } else if diff < 3600 { // 1小时以内，精确到分秒 (如: 14:59)
+                    let mins = Int(diff) / 60
+                    let secs = Int(diff) % 60
+                    button.title = String(format: " %02d:%02d", mins, secs)
+                } else if diff < 86400 { // 24小时以内，显示小时 (如: 3h)
+                    let hours = Int(diff) / 3600
+                    button.title = " \(hours)h"
+                } else {
+                    let days = current.daysRemaining
+                    button.title = " \(days)天"
+                }
             }
         } else {
             button.title = ""

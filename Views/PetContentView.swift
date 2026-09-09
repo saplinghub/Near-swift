@@ -7,15 +7,25 @@ struct PetContentView: View {
     var bundle: PetBundle?
 
     var body: some View {
-        Group {
-            if let bundle = bundle, bundle.atlas != nil {
-                SpriteAtlasView(model: model, bundle: bundle)
-            } else {
-                Color.clear.frame(width: 60, height: 60)
+        ZStack(alignment: .topTrailing) {
+            // 1. 宠物主体形象
+            Group {
+                if let bundle = bundle, bundle.atlas != nil {
+                    SpriteAtlasView(model: model, bundle: bundle)
+                } else {
+                    Color.clear.frame(width: 60, height: 60)
+                }
+            }
+            .frame(width: 60, height: 60)
+            .scaleEffect(model.isDocked ? 0.75 : 1.0)
+            .opacity(model.isDocked ? 0.9 : 1.0)
+            
+            // 2. 右上角倒计时随行微胶囊徽标（若存在活跃倒计时且未贴边收起时呈现）
+            if !model.isDocked {
+                CountdownBadgeView()
+                    .offset(x: 10, y: -4)
             }
         }
         .frame(width: 60, height: 60)
-        .scaleEffect(model.isDocked ? 0.75 : 1.0)
-        .opacity(model.isDocked ? 0.9 : 1.0)
     }
 }
