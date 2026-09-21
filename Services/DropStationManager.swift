@@ -32,11 +32,15 @@ class DropStationManager: ObservableObject {
     /// 暂存文件列表
     func storeFiles(urls: [URL]) {
         for url in urls {
+            // 若之前已存在同一路径，先移除旧项，实现以最新时间重新提升至首位
+            items.removeAll { $0.fileURL?.standardizedFileURL == url.standardizedFileURL }
+            
             let isImg = ["png", "jpg", "jpeg", "gif", "webp", "tiff", "heic"].contains(url.pathExtension.lowercased())
             let item = DropStationItem(
                 title: url.lastPathComponent,
                 fileURL: url,
-                isImage: isImg
+                isImage: isImg,
+                addedAt: Date()
             )
             items.insert(item, at: 0)
         }
@@ -54,11 +58,15 @@ class DropStationManager: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         
+        // 若之前已有相同文本，移除旧项提升至首位
+        items.removeAll { $0.textContent == trimmed }
+        
         let preview = trimmed.count > 20 ? String(trimmed.prefix(20)) + "..." : trimmed
         let item = DropStationItem(
             title: preview,
             textContent: trimmed,
-            isImage: false
+            isImage: false,
+            addedAt: Date()
         )
         items.insert(item, at: 0)
         

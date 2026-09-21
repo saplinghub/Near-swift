@@ -127,7 +127,9 @@ class PetHostingView<Content: View>: NSHostingView<Content> {
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let pboard = sender.draggingPasteboard
         if let types = pboard.types, !types.isEmpty {
-            PetManager.shared.saySomething(text: "陛下要暂存此物？交给奴才便是！📦", type: .system)
+            DispatchQueue.main.async {
+                PetManager.shared.saySomething(text: "陛下要暂存此物？交给奴才便是！📦", type: .system)
+            }
             return .copy
         }
         return []
@@ -138,13 +140,17 @@ class PetHostingView<Content: View>: NSHostingView<Content> {
         
         // 1. 尝试接收文件
         if let urls = pboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL], !urls.isEmpty {
-            DropStationManager.shared.storeFiles(urls: urls)
+            DispatchQueue.main.async {
+                DropStationManager.shared.storeFiles(urls: urls)
+            }
             return true
         }
         
         // 2. 尝试接收文本
         if let string = pboard.string(forType: .string), !string.isEmpty {
-            DropStationManager.shared.storeText(string)
+            DispatchQueue.main.async {
+                DropStationManager.shared.storeText(string)
+            }
             return true
         }
         

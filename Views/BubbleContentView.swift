@@ -5,15 +5,9 @@ struct BubbleContentView: View {
     @ObservedObject var model: PetModel
 
     var body: some View {
-        if model.isMessageVisible {
-            bubbleContent(text: model.message)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)),
-                    removal: .opacity
-                ))
-        } else {
-            Color.clear.frame(width: 260, height: 0)
-        }
+        bubbleContent(text: model.message)
+            .opacity(model.isMessageVisible ? 1.0 : 0.0)
+            .animation(.easeInOut(duration: 0.2), value: model.isMessageVisible)
     }
 
     @ViewBuilder

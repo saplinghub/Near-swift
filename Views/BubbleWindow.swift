@@ -45,7 +45,7 @@ class BubbleWindow: NSPanel {
     init(model: PetModel) {
         self.model = model
         super.init(
-            contentRect: .zero,
+            contentRect: NSRect(x: 0, y: 0, width: BubbleLayout.width, height: 100),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -60,6 +60,8 @@ class BubbleWindow: NSPanel {
 
         let contentView = BubbleContentView(model: model)
         let hostingView = NSHostingView(rootView: contentView)
+        hostingView.translatesAutoresizingMaskIntoConstraints = true
+        hostingView.autoresizingMask = [.width, .height]
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
 
         self.contentView = hostingView

@@ -25,7 +25,7 @@ class ClipboardHistoryModalPanel: NSPanel {
         self.hasShadow = true
         self.level = .floating
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        self.isMovableByWindowBackground = true
+        self.isMovableByWindowBackground = false
         
         let hostingView = NSHostingView(rootView: ClipboardHistoryModalView())
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
@@ -34,6 +34,25 @@ class ClipboardHistoryModalPanel: NSPanel {
     
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    
+    func startDraggingWindow() {
+        self.dragInitialMouseLoc = NSEvent.mouseLocation
+        self.dragInitialWindowOrigin = self.frame.origin
+        self.isDraggingWindow = true
+    }
+    
+    func updateDraggingWindow() {
+        guard isDraggingWindow else { return }
+        let currentMouse = NSEvent.mouseLocation
+        let dx = currentMouse.x - dragInitialMouseLoc.x
+        let dy = currentMouse.y - dragInitialMouseLoc.y
+        let newOrigin = NSPoint(x: dragInitialWindowOrigin.x + dx, y: dragInitialWindowOrigin.y + dy)
+        self.setFrameOrigin(newOrigin)
+    }
+    
+    func endDraggingWindow() {
+        self.isDraggingWindow = false
+    }
     
     func showNearPet(petFrame: NSRect) {
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -105,6 +124,34 @@ enum ModalFilterTab: String, CaseIterable {
     case pinned = "置顶"
 }
 
+/// 弹窗展示的统一条目结构（中转站与剪贴板统一按操作时间排序）
+enum ModalUnifiedItem: Identifiable {
+    case drop(DropStationItem)
+    case clipboard(ClipboardHistoryItem)
+    
+    var id: String {
+        switch self {
+        case .drop(let item): return "drop_\(item.id.uuidString)"
+        case .clipboard(let item): return "clip_\(item.id.uuidString)"
+        }
+    }
+    
+    /// 操作时间：用户何时复制、剪切或拖拽放入中转站
+    var timestamp: Date {
+        switch self {
+        case .drop(let item): return item.addedAt
+        case .clipboard(let item): return item.timestamp
+        }
+    }
+    
+    var isPinned: Bool {
+        switch self {
+        case .drop: return false
+        case .clipboard(let item): return item.isPinned
+        }
+    }
+}
+
 /// 完整毛玻璃现代弹窗视图
 struct ClipboardHistoryModalView: View {
     @ObservedObject var clipboardMgr = ClipboardManager.shared
@@ -115,17 +162,20 @@ struct ClipboardHistoryModalView: View {
     @State private var hoveredRowId: String? = nil
     @State private var showClearConfirm: Bool = false
     
-    // 过滤中转数据
+    // 过滤中转数据（按添加操作时间倒序：最新在最前）
     var filteredDrop: [DropStationItem] {
         if selectedTab == .clipboard || selectedTab == .pinned { return [] }
-        if searchText.isEmpty { return dropMgr.items }
-        return dropMgr.items.filter {
-            $0.title.localizedCaseInsensitiveContains(searchText) ||
-            ($0.textContent?.localizedCaseInsensitiveContains(searchText) ?? false)
+        var list = dropMgr.items
+        if !searchText.isEmpty {
+            list = list.filter {
+                $0.title.localizedCaseInsensitiveContains(searchText) ||
+                ($0.textContent?.localizedCaseInsensitiveContains(searchText) ?? false)
+            }
         }
+        return list.sorted { $0.addedAt > $1.addedAt }
     }
     
-    // 过滤剪贴板数据
+    // 过滤剪贴板数据（按剪贴操作时间倒序：最新在最前）
     var filteredClipboard: [ClipboardHistoryItem] {
         if selectedTab == .drop { return [] }
         var list = clipboardMgr.history
@@ -138,11 +188,28 @@ struct ClipboardHistoryModalView: View {
                 ($0.textContent?.localizedCaseInsensitiveContains(searchText) ?? false)
             }
         }
-        return list
+        return list.sorted { $0.timestamp > $1.timestamp }
+    }
+    
+    // 统一排序列表：置顶优先，其余按用户操作时间倒序（最新的排在最前面）
+    var unifiedItems: [ModalUnifiedItem] {
+        var items: [ModalUnifiedItem] = []
+        for d in filteredDrop {
+            items.append(.drop(d))
+        }
+        for c in filteredClipboard {
+            items.append(.clipboard(c))
+        }
+        return items.sorted { a, b in
+            if a.isPinned != b.isPinned {
+                return a.isPinned && !b.isPinned
+            }
+            return a.timestamp > b.timestamp
+        }
     }
     
     var totalCount: Int {
-        filteredDrop.count + filteredClipboard.count
+        unifiedItems.count
     }
     
     var body: some View {
@@ -165,28 +232,52 @@ struct ClipboardHistoryModalView: View {
                         .foregroundColor(.primary)
                     
                     Spacer()
-                    
-                    // 一键清理未置顶文书
-                    Button(action: {
-                        showClearConfirm = true
-                    }) {
-                        Image(systemName: "trash.circle")
-                            .font(.system(size: 15))
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("一键清理未置顶的历史剪贴与中转站")
-                    
-                    // 关闭按钮
-                    Button(action: {
-                        ClipboardHistoryModalPanel.shared.dismissPanel()
-                    }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 15))
-                            .foregroundColor(.secondary.opacity(0.6))
-                    }
-                    .buttonStyle(.plain)
                 }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 1)
+                        .onChanged { gesture in
+                            if gesture.translation.width != 0 || gesture.translation.height != 0 {
+                                ClipboardHistoryModalPanel.shared.updateDraggingWindow()
+                            }
+                        }
+                        .onEnded { _ in
+                            ClipboardHistoryModalPanel.shared.endDraggingWindow()
+                        }
+                )
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { gesture in
+                            if gesture.translation == .zero {
+                                ClipboardHistoryModalPanel.shared.startDraggingWindow()
+                            }
+                        }
+                )
+                .overlay(
+                    HStack {
+                        Spacer()
+                        // 一键清理未置顶文书
+                        Button(action: {
+                            showClearConfirm = true
+                        }) {
+                            Image(systemName: "trash.circle")
+                                .font(.system(size: 15))
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("一键清理未置顶的历史剪贴与中转站")
+                        
+                        // 关闭按钮
+                        Button(action: {
+                            ClipboardHistoryModalPanel.shared.dismissPanel()
+                        }) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 15))
+                                .foregroundColor(.secondary.opacity(0.6))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                )
                 
                 // 搜索框
                 HStack(spacing: 6) {
@@ -247,55 +338,33 @@ struct ClipboardHistoryModalView: View {
             
             Divider().opacity(0.4)
             
-            // MARK: - 滚动内容列表
+            // MARK: - 滚动内容列表（按操作时间倒序统一排列）
             ScrollView {
                 LazyVStack(spacing: 6) {
-                    // 1. 中转站板块
-                    if !filteredDrop.isEmpty {
-                        HStack {
-                            Label("暂存文书 (\(filteredDrop.count))", systemImage: "arrow.down.doc.fill")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(.orange)
-                            Spacer()
+                    // 如果有内容，直接按统一步调呈现（置顶优先，其余按操作时间由新到旧排列）
+                    if !unifiedItems.isEmpty {
+                        ForEach(unifiedItems) { item in
+                            switch item {
+                            case .drop(let dropItem):
+                                ModalDropCardRow(
+                                    item: dropItem,
+                                    isHovered: hoveredRowId == item.id,
+                                    onHover: { h in
+                                        hoveredRowId = h ? item.id : nil
+                                    }
+                                )
+                            case .clipboard(let clipItem):
+                                ModalClipboardCardRow(
+                                    item: clipItem,
+                                    isHovered: hoveredRowId == item.id,
+                                    onHover: { h in
+                                        hoveredRowId = h ? item.id : nil
+                                    }
+                                )
+                            }
                         }
-                        .padding(.horizontal, 6)
-                        .padding(.top, 4)
-                        
-                        ForEach(filteredDrop) { item in
-                            ModalDropCardRow(
-                                item: item,
-                                isHovered: hoveredRowId == "drop_\(item.id.uuidString)",
-                                onHover: { h in
-                                    hoveredRowId = h ? "drop_\(item.id.uuidString)" : nil
-                                }
-                            )
-                        }
-                    }
-                    
-                    // 2. 剪贴板历史板块
-                    if !filteredClipboard.isEmpty {
-                        HStack {
-                            Label("剪贴历史 (\(filteredClipboard.count))", systemImage: "clock.arrow.circlepath")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(.nearPrimary)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.top, filteredDrop.isEmpty ? 4 : 8)
-                        
-                        ForEach(filteredClipboard) { item in
-                            ModalClipboardCardRow(
-                                item: item,
-                                isHovered: hoveredRowId == "clip_\(item.id.uuidString)",
-                                onHover: { h in
-                                    hoveredRowId = h ? "clip_\(item.id.uuidString)" : nil
-                                }
-                            )
-                        }
-                    }
-                    
-                    // 3. 空态展示
-                    if filteredDrop.isEmpty && filteredClipboard.isEmpty {
+                    } else {
+                        // 空态展示
                         VStack(spacing: 10) {
                             Image(systemName: "doc.text.magnifyingglass")
                                 .font(.system(size: 30))
@@ -344,6 +413,7 @@ struct ClipboardHistoryModalView: View {
             ZStack {
                 // 系统原生高质量磨砂毛玻璃
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                    .allowsHitTesting(false)
                 
                 // 优雅细腻浅白渐变描边
                 RoundedRectangle(cornerRadius: 16)
@@ -377,6 +447,7 @@ struct ModalDropCardRow: View {
     var onHover: (Bool) -> Void
     
     @ObservedObject var dropMgr = DropStationManager.shared
+    @State private var thumbnail: NSImage? = nil
     
     var body: some View {
         HStack(spacing: 10) {
@@ -386,12 +457,18 @@ struct ModalDropCardRow: View {
                     .fill(Color.orange.opacity(0.15))
                     .frame(width: 36, height: 36)
                 
-                if item.isImage, let url = item.fileURL, let img = NSImage(contentsOf: url) {
-                    Image(nsImage: img)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 36, height: 36)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                if item.isImage {
+                    if let img = thumbnail {
+                        Image(nsImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 36, height: 36)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    } else {
+                        Image(systemName: "photo")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.orange)
+                    }
                 } else if item.fileURL != nil {
                     Image(systemName: "doc.fill")
                         .font(.system(size: 16, weight: .medium))
@@ -402,6 +479,13 @@ struct ModalDropCardRow: View {
                         .foregroundColor(.orange)
                 }
             }
+            .onAppear {
+                if item.isImage, let url = item.fileURL {
+                    RadialThumbnailCache.shared.loadThumbnailAsync(for: url.path) { img in
+                        self.thumbnail = img
+                    }
+                }
+            }
             
             // 文本信息
             VStack(alignment: .leading, spacing: 3) {
@@ -410,16 +494,25 @@ struct ModalDropCardRow: View {
                     .foregroundColor(.primary)
                     .lineLimit(1)
                 
-                if let url = item.fileURL {
-                    Text(url.path)
-                        .font(.system(size: 10))
+                HStack(spacing: 6) {
+                    Text("中转")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundColor(.orange)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color.orange.opacity(0.12))
+                        .cornerRadius(3)
+                    
+                    Text(timeAgo(date: item.addedAt))
+                        .font(.system(size: 9))
                         .foregroundColor(.secondary)
-                        .lineLimit(1)
-                } else if let text = item.textContent {
-                    Text(text)
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+                    
+                    if let url = item.fileURL {
+                        Text(url.lastPathComponent)
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary.opacity(0.6))
+                            .lineLimit(1)
+                    }
                 }
             }
             
@@ -529,6 +622,7 @@ struct ModalClipboardCardRow: View {
     var onHover: (Bool) -> Void
     
     @ObservedObject var clipboardMgr = ClipboardManager.shared
+    @State private var thumbnail: NSImage? = nil
     
     var body: some View {
         HStack(spacing: 10) {
@@ -544,8 +638,8 @@ struct ModalClipboardCardRow: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.blue)
                 case .image:
-                    if let path = item.imageCachePath, let nsImg = NSImage(contentsOfFile: path) {
-                        Image(nsImage: nsImg)
+                    if let img = thumbnail {
+                        Image(nsImage: img)
                             .resizable()
                             .scaledToFill()
                             .frame(width: 36, height: 36)
@@ -559,6 +653,13 @@ struct ModalClipboardCardRow: View {
                     Image(systemName: "doc.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.green)
+                }
+            }
+            .onAppear {
+                if item.type == .image, let path = item.imageCachePath {
+                    RadialThumbnailCache.shared.loadThumbnailAsync(for: path) { img in
+                        self.thumbnail = img
+                    }
                 }
             }
             
