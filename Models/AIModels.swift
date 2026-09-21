@@ -44,6 +44,8 @@ struct AIConfig: Codable, Identifiable, Equatable {
     var openAIEndpoint: OpenAIEndpoint
     /// 是否禁用思考（默认 true，即默认关闭思考）
     var disableThinking: Bool
+    /// 单次请求最大输出 token 数（含思考消耗）。默认 8192，可按服务商实际上限调整。
+    var maxTokens: Int
     var baseURL: String
     var apiKey: String
     var model: String
@@ -57,12 +59,14 @@ struct AIConfig: Codable, Identifiable, Equatable {
          baseURL: String,
          apiKey: String,
          model: String,
-         systemPrompt: String? = nil) {
+         systemPrompt: String? = nil,
+         maxTokens: Int = 8192) {
         self.id = id
         self.name = name
         self.format = format
         self.openAIEndpoint = openAIEndpoint
         self.disableThinking = disableThinking
+        self.maxTokens = maxTokens
         self.baseURL = baseURL
         self.apiKey = apiKey
         self.model = model
@@ -70,7 +74,7 @@ struct AIConfig: Codable, Identifiable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, format, openAIEndpoint, disableThinking, baseURL, apiKey, model, systemPrompt
+        case id, name, format, openAIEndpoint, disableThinking, maxTokens, baseURL, apiKey, model, systemPrompt
     }
 
     init(from decoder: Decoder) throws {
@@ -80,6 +84,7 @@ struct AIConfig: Codable, Identifiable, Equatable {
         self.format = try container.decodeIfPresent(AIFormat.self, forKey: .format) ?? .openAI
         self.openAIEndpoint = try container.decodeIfPresent(OpenAIEndpoint.self, forKey: .openAIEndpoint) ?? .chatCompletions
         self.disableThinking = try container.decodeIfPresent(Bool.self, forKey: .disableThinking) ?? true
+        self.maxTokens = try container.decodeIfPresent(Int.self, forKey: .maxTokens) ?? 8192
         self.baseURL = try container.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
         self.apiKey = try container.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
         self.model = try container.decodeIfPresent(String.self, forKey: .model) ?? ""
@@ -93,6 +98,7 @@ struct AIConfig: Codable, Identifiable, Equatable {
         try container.encode(format, forKey: .format)
         try container.encode(openAIEndpoint, forKey: .openAIEndpoint)
         try container.encode(disableThinking, forKey: .disableThinking)
+        try container.encode(maxTokens, forKey: .maxTokens)
         try container.encode(baseURL, forKey: .baseURL)
         try container.encode(apiKey, forKey: .apiKey)
         try container.encode(model, forKey: .model)
@@ -109,7 +115,8 @@ struct AIConfig: Codable, Identifiable, Equatable {
             baseURL: "",
             apiKey: "",
             model: "",
-            systemPrompt: ""
+            systemPrompt: "",
+            maxTokens: 8192
         )
     }
 
@@ -153,6 +160,13 @@ struct OpenAIChatResponse: Codable {
     struct Choice: Codable {
         struct Message: Codable {
             let content: String?
+            /// 推理型模型（deepseek-reasoner / qwen3 等）常把思考过程放在该字段
+            let reasoningContent: String?
+
+            enum CodingKeys: String, CodingKey {
+                case content
+                case reasoningContent = "reasoning_content"
+            }
         }
         let message: Message?
         let delta: Message?
@@ -168,7 +182,14 @@ struct OpenAIChatResponse: Codable {
             if let text = choice.message?.content, !text.isEmpty {
                 return text
             }
+            // content 为空时退回思考内容（某些网关把正文放在 reasoning_content）
+            if let text = choice.message?.reasoningContent, !text.isEmpty {
+                return text
+            }
             if let text = choice.delta?.content, !text.isEmpty {
+                return text
+            }
+            if let text = choice.delta?.reasoningContent, !text.isEmpty {
                 return text
             }
         }

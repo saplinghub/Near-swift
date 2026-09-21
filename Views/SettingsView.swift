@@ -949,7 +949,7 @@ struct SettingsView: View {
                     HStack {
                         Text("版本")
                         Spacer()
-                        Text("v1.5")
+                        Text("v1.5.1")
                             .foregroundColor(.nearTextSecondary)
                     }
                     Divider()
@@ -1289,6 +1289,7 @@ struct AIConfigSheet: View {
     @State private var baseURL: String = ""
     @State private var apiKey: String = ""
     @State private var model: String = ""
+    @State private var maxTokensText: String = "8192"
     @State private var systemPrompt: String = ""
     
     @State private var isTesting = false
@@ -1300,7 +1301,24 @@ struct AIConfigSheet: View {
     @FocusState private var focusedField: Field?
     
     enum Field {
-        case name, baseURL, apiKey, model, systemPrompt
+        case name, baseURL, apiKey, model, maxTokens, systemPrompt
+    }
+
+    /// 解析用户填写的最大输出 tokens（非法或空则回退 8192）
+    private var resolvedMaxTokens: Int {
+        let value = Int(maxTokensText.trimmingCharacters(in: .whitespaces)) ?? 8192
+        return value > 0 ? value : 8192
+    }
+
+    /// 关闭思考的说明文字（与实际注入的参数保持一致）
+    private var thinkingHint: String {
+        if format == .anthropic {
+            return "请求携带 thinking=disabled，跳过推理过程"
+        }
+        if openAIEndpoint == .responses {
+            return "推理模型降到最低思考档位 (reasoning.effort)"
+        }
+        return "按模型注入关闭思考参数 (DeepSeek thinking、OpenAI reasoning_effort)"
     }
     
     var body: some View {
@@ -1338,7 +1356,8 @@ struct AIConfigSheet: View {
                         baseURL: baseURL,
                         apiKey: apiKey,
                         model: model,
-                        systemPrompt: systemPrompt
+                        systemPrompt: systemPrompt,
+                        maxTokens: resolvedMaxTokens
                     )
                     onSave(newConfig)
                 }) {
@@ -1423,6 +1442,19 @@ struct AIConfigSheet: View {
                                 .onTapGesture { focusedField = .model }
                         }
                         
+                        FormGroup(label: "最大输出 Tokens (按服务商上限填，如 8192/32768)") {
+                            TextField("8192", text: $maxTokensText)
+                                .textFieldStyle(PlainTextFieldStyle())
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(hex: "#F8FAFC"))
+                                .cornerRadius(12)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focusedField == .maxTokens ? Color.nearPrimary.opacity(0.5) : Color(hex: "#E2E8F0"), lineWidth: 1))
+                                .focused($focusedField, equals: .maxTokens)
+                                .contentShape(Rectangle())
+                                .onTapGesture { focusedField = .maxTokens }
+                        }
+
                         FormGroup(label: "系统提示词 (可选)") {
                             TextEditor(text: $systemPrompt)
                                 .font(.system(size: 12, design: .monospaced))
@@ -1441,7 +1473,7 @@ struct AIConfigSheet: View {
                                 Text("禁用思考 (默认开启)")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(.nearTextPrimary)
-                                Text(format == .anthropic ? "Anthropic 请求携带 thinking=disabled" : openAIEndpoint == .responses ? "Responses API 请求携带 reasoning.effort=none" : "Chat Completions 不额外开启思考")
+                                Text(thinkingHint)
                                     .font(.system(size: 11))
                                     .foregroundColor(.nearTextSecondary)
                             }
@@ -1499,6 +1531,7 @@ struct AIConfigSheet: View {
                 self.baseURL = config.baseURL
                 self.apiKey = config.apiKey
                 self.model = config.model
+                self.maxTokensText = String(config.maxTokens)
                 self.systemPrompt = config.systemPrompt ?? ""
             }
         }
@@ -1520,7 +1553,8 @@ struct AIConfigSheet: View {
             disableThinking: disableThinking,
             baseURL: baseURL,
             apiKey: apiKey,
-            model: model
+            model: model,
+            maxTokens: resolvedMaxTokens
         )
         if let current = self.config {
             config.id = current.id

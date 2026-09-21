@@ -70,10 +70,11 @@ class AIService: ObservableObject {
     }
 
     /// 组织 body：根据格式差异化为 OpenAI / Responses / Anthropic 三种形态
-    /// 默认关闭思考：
+    /// 关闭思考（disableThinking）会尽量让模型跳过推理、直接出结果以加快返回：
     ///   - Anthropic: thinking={"type":"disabled"}
-    ///   - OpenAI Responses: reasoning={"effort":"none"}
-    ///   - OpenAI Chat Completions: 不额外开启（普通模型默认不思考）
+    ///   - OpenAI 推理模型(o1/o3/o4/gpt-5): 降到关闭/最低推理档位
+    ///   - DeepSeek: thinking={"type":"disabled"}
+    ///   - 其它模型不注入（见 thinkingDisableParams）
     static func makeBody(for config: AIConfig, systemPrompt: String, userMessage: String, temperature: Double, maxTokens: Int?) -> [String: Any] {
         var body: [String: Any] = [
             "model": config.model
@@ -96,7 +97,8 @@ class AIService: ObservableObject {
                 body["input"] = userMessage
                 body["max_output_tokens"] = maxTokens ?? 4096
                 if config.disableThinking {
-                    body["reasoning"] = ["effort": "none"]
+                    thinkingDisableParams(forModel: config.model, endpoint: .responses)
+                        .forEach { body[$0] = $1 }
                 }
             case .chatCompletions:
                 body["messages"] = [
@@ -107,9 +109,43 @@ class AIService: ObservableObject {
                 if let maxTokens = maxTokens {
                     body["max_tokens"] = maxTokens
                 }
+                if config.disableThinking {
+                    thinkingDisableParams(forModel: config.model, endpoint: .chatCompletions)
+                        .forEach { body[$0] = $1 }
+                }
             }
         }
         return body
+    }
+
+    /// 按模型名返回「关闭思考」的附加参数，目前只覆盖 OpenAI 与 DeepSeek：
+    ///   - DeepSeek（deepseek-flash / deepseek-v4.1-flash 等）: OpenAI 格式用 thinking.type = disabled
+    ///   - OpenAI 推理模型(o1/o3/o4/gpt-5): 用 reasoning_effort / reasoning.effort 的关闭档位
+    /// 识别不出来（如普通 gpt-4o）时返回空，避免严格端点因未知参数报 400。
+    static func thinkingDisableParams(forModel model: String, endpoint: OpenAIEndpoint) -> [String: Any] {
+        let m = model.lowercased()
+
+        // DeepSeek：官方 OpenAI 格式用 thinking.type 关闭；同时把 reasoning_effort 压到最低。
+        // 因为部分聚合网关会忽略 thinking，只认 effort；压到 low 能大幅缩短思考耗时。
+        // Responses 格式不适用该字段。
+        if m.contains("deepseek") {
+            return endpoint == .responses ? [:] : ["thinking": ["type": "disabled"], "reasoning_effort": "low"]
+        }
+        // OpenAI 推理模型：降到关闭/最低档
+        if let effort = reasoningEffortForDisable(model: m) {
+            switch endpoint {
+            case .responses: return ["reasoning": ["effort": effort]]
+            case .chatCompletions: return ["reasoning_effort": effort]
+            }
+        }
+        return [:]
+    }
+
+    /// OpenAI 推理模型的「关思考」取值：gpt-5 及之后支持 none（完全关闭），o 系列最低为 low
+    private static func reasoningEffortForDisable(model: String) -> String? {
+        if model.contains("gpt-5") || model.contains("gpt-6") { return "none" }
+        if model.hasPrefix("o1") || model.hasPrefix("o3") || model.hasPrefix("o4") { return "low" }
+        return nil
     }
 
     /// 从各格式响应中提取纯文本（返回 nil 表示需要走 fallback）
@@ -117,8 +153,7 @@ class AIService: ObservableObject {
         switch config.format {
         case .anthropic:
             let response = try? JSONDecoder().decode(AnthropicChatResponse.self, from: data)
-            guard let content = response?.content?.first?.text, !content.isEmpty else { return nil }
-            return content
+            return joinedAnthropicText(response?.content)
         case .openAI:
             switch config.openAIEndpoint {
             case .responses:
@@ -137,8 +172,17 @@ class AIService: ObservableObject {
         let responses = try? JSONDecoder().decode(OpenAIResponsesResponse.self, from: data)
         if let text = responses?.extractText(), !text.isEmpty { return text }
         let anthropic = try? JSONDecoder().decode(AnthropicChatResponse.self, from: data)
-        if let text = anthropic?.content?.first?.text, !text.isEmpty { return text }
+        if let text = joinedAnthropicText(anthropic?.content), !text.isEmpty { return text }
         return nil
+    }
+
+    /// 拼接 Anthropic 内容块中的纯文本（thinking 块已在解码阶段被过滤，不会混入正文）
+    private static func joinedAnthropicText(_ contents: [AnthropicChatResponse.Content]?) -> String? {
+        let joined = (contents ?? [])
+            .map { $0.text }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return joined.isEmpty ? nil : joined
     }
 
     /// 发送单一 AI 请求，返回清洗后的纯文本内容
@@ -248,11 +292,13 @@ class AIService: ObservableObject {
             userMessage: "解析倒计时事件：\(input)",
             systemPrompt: systemPrompt,
             temperature: 0.3,
-            maxTokens: 1024,
+            maxTokens: config.maxTokens,
             logTag: "ParseCountdown"
         )
         .tryMap { content -> Data in
-            return content.data(using: .utf8) ?? Data()
+            // 兼容模型在 JSON 前后夹带解释性文字
+            let json = AIService.extractJSONObject(from: content) ?? content
+            return json.data(using: .utf8) ?? Data()
         }
         .decode(type: AIContentResponse.self, decoder: JSONDecoder())
         .map { $0.toCountdownEvent() }
@@ -354,32 +400,57 @@ class AIService: ObservableObject {
             userMessage: "生成 \(dateStr) 的完整黄历",
             systemPrompt: systemPrompt,
             temperature: 0.7,
-            maxTokens: 1024,
+            maxTokens: storageManager.activeAIConfig.maxTokens,
             logTag: "FetchAlmanac"
         )
         .tryMap { content -> Data in
-            return content.data(using: .utf8) ?? Data()
+            let json = AIService.extractJSONObject(from: content) ?? content
+            return json.data(using: .utf8) ?? Data()
         }
         .decode(type: AlmanacResponse.self, decoder: JSONDecoder())
         .eraseToAnyPublisher()
     }
     
+    /// 去除模型可能输出的推理过程标签（think / thinking / reasoning 等）
+    /// 同时处理完整配对标签，以及因 max_tokens 截断而缺失闭合标签的情况
+    private func stripThinkingTags(_ text: String) -> String {
+        var result = text
+        let patterns = [
+            // 完整配对：<think ...>...</think> / <thinking>...</thinking> / <reasoning>...
+            "<\\s*(?:think|thinking|reasoning|analysis|reflection)(?:\\s[^>]*)?>[\\s\\S]*?<\\s*/\\s*(?:think|thinking|reasoning|analysis|reflection)\\s*>",
+            // 缺失闭合标签（被截断）：从开标签一直删到结尾
+            "<\\s*(?:think|thinking|reasoning|analysis|reflection)(?:\\s[^>]*)?>[\\s\\S]*$"
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            let range = NSRange(result.startIndex..., in: result)
+            result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "")
+        }
+        return result
+    }
+
+    /// 从文本中提取首个 `{` 到最后一个 `}` 之间的 JSON 子串
+    /// 用于容错模型在 JSON 前后夹带的解释性文字
+    static func extractJSONObject(from text: String) -> String? {
+        guard let start = text.firstIndex(of: "{"),
+              let end = text.lastIndex(of: "}"),
+              start < end else { return nil }
+        return String(text[start...end])
+    }
+
     private func cleanAIContent(_ content: String) -> String {
         var cleaned = content
-        
-        // 1. Remove <think>...</think> tags and their content
-        if let regex = try? NSRegularExpression(pattern: "<think>[\\s\\S]*?</think>", options: .caseInsensitive) {
-            let range = NSRange(location: 0, length: cleaned.utf16.count)
-            cleaned = regex.stringByReplacingMatches(in: cleaned, options: [], range: range, withTemplate: "")
-        }
-        
+
+        // 1. Remove thinking / reasoning tags and their content
+        cleaned = stripThinkingTags(cleaned)
+
         // 2. Remove markdown code blocks
         if cleaned.contains("```json") {
             cleaned = cleaned.replacingOccurrences(of: "```json", with: "").replacingOccurrences(of: "```", with: "")
         } else if cleaned.contains("```") {
             cleaned = cleaned.replacingOccurrences(of: "```", with: "")
         }
-        
+
         return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
