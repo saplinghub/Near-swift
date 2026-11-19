@@ -31,10 +31,28 @@ class UserIntentMonitor: ObservableObject {
     
     func checkAccessibility() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false]
-        isAccessibilityGranted = AXIsProcessTrustedWithOptions(options as CFDictionary)
-        if isAccessibilityGranted {
+        let granted = AXIsProcessTrustedWithOptions(options as CFDictionary)
+        // 打日志：TCC 是按「进程身份」发授权的，App 自己看到的值跟终端里跑的值可能不一样，
+        // 排查授权问题时这两行是最直接的证据
+        LogManager.shared.append("[AX] 辅助功能授权: \(granted ? "已授权" : "未授权")")
+        isAccessibilityGranted = granted
+        if granted {
             setupEventTap()
+        } else {
+            teardownEventTap()
         }
+    }
+
+    /// 撤掉拦截：授权被收回时（或用户关掉功能）要及时停，否则会在后台空转
+    private func teardownEventTap() {
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+        }
+        if let source = runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .commonModes)
+        }
+        eventTap = nil
+        runLoopSource = nil
     }
     
     private func setupAppLevelMonitor() {
@@ -76,6 +94,11 @@ class UserIntentMonitor: ObservableObject {
                 CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
+            LogManager.shared.append("[AX] 输入事件拦截已建立")
+        } else {
+            // 这是「授权为 true 但功能仍不工作」的最常见原因：tapCreate 静默失败。
+            // 原来这里什么都不说，用户只能看到开关开着、统计却是 0
+            LogManager.shared.append("[AX] 输入事件拦截建立失败（辅助功能授权为 \(isAccessibilityGranted ? "true" : "false")）")
         }
         
         // 仅在初始启动记录一次，不再每分钟刷新 Timer

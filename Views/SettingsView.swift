@@ -33,15 +33,16 @@ struct SettingsView: View {
     // Pet Settings
     @State private var availablePets: [PetManifest] = []
     @State private var selectedPetID: String = "starcorn"
-    @State private var isPIIntegrated: Bool = PIIntegration.isInstalled
-    @State private var piFeedback: String? = nil
     @State private var isPetSelfAwarenessEnabled: Bool = true
     @State private var isPetSystemAwarenessEnabled: Bool = true
     @State private var isPetIntentAwarenessEnabled: Bool = true
     @State private var isHealthReminderEnabled: Bool = true
     @State private var isWindmillEnabled: Bool = true
+    @State private var isDueScreenEnabled: Bool = true
     @State private var isPetEnabled: Bool = true
     @State private var isAccessibilityGranted: Bool = false
+    /// 待确认的危险操作（清空剪贴板 / 中转站）。危险操作一律先问
+    @State private var pendingDestructiveAction: DestructiveAction?
     
     // Save Feedback
     @State private var saveFeedbackMessage: String? = nil
@@ -207,6 +208,33 @@ struct SettingsView: View {
                 )
                 .zIndex(300)
             }
+
+            // 危险操作确认（清空剪贴 / 中转站）：一律先问，且不可撤销的写清楚
+            if let action = pendingDestructiveAction {
+                NearConfirmDialog(
+                    title: action.title,
+                    message: action.message,
+                    confirmTitle: "清空",
+                    cancelTitle: "取消",
+                    onConfirm: {
+                        withAnimation {
+                            switch action {
+                            case .clearClipboard:
+                                ClipboardManager.shared.clearUnpinnedHistory()
+                                showSaveFeedback(message: "已清空未置顶剪贴记录")
+                            case .clearDropStation:
+                                DropStationManager.shared.clearAll()
+                                showSaveFeedback(message: "已清空中转站")
+                            }
+                            pendingDestructiveAction = nil
+                        }
+                    },
+                    onCancel: {
+                        withAnimation { pendingDestructiveAction = nil }
+                    }
+                )
+                .zIndex(300)
+            }
         }
         .onAppear {
             self.qWeatherKey = storageManager.qWeatherKey
@@ -218,34 +246,142 @@ struct SettingsView: View {
             self.isHealthReminderEnabled = storageManager.isHealthReminderEnabled
             self.isPetEnabled = storageManager.isPetEnabled
             self.isWindmillEnabled = storageManager.isWindmillEnabled
+            self.isDueScreenEnabled = storageManager.isDueScreenEnabled
             self.selectedPetID = PetManager.shared.model.petSkinID
             self.availablePets = PetLibrary.listAvailablePets()
-            self.isPIIntegrated = PIIntegration.isInstalled
             self.checkAccessibilityStatus()
         }
     }
     
     private func checkAccessibilityStatus() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false]
-        isAccessibilityGranted = AXIsProcessTrustedWithOptions(options as CFDictionary)
+        let granted = AXIsProcessTrustedWithOptions(options as CFDictionary)
+        guard granted != isAccessibilityGranted else { return }
+        isAccessibilityGranted = granted
+        // 授权变了：让监听器跟着建 / 撤，否则界面上显示已授权、后台其实还停着
+        UserIntentMonitor.shared.checkAccessibility()
     }
     
-    // MARK: - PI 通知接入
-    private func installPI() {
-        if let err = PIIntegration.install() {
-            piFeedback = "安装失败：\(err)"
-        } else {
-            withAnimation { isPIIntegrated = true }
-            piFeedback = "安装成功，请重开 PI 会话（或输入 /reload）生效"
+    // MARK: - 权限
+
+    /// 权限分组：每项由 `Permissions.Kind` 驱动（图标、名称、用途、状态、按钮）。
+    /// 未授权时橙色 `!` + 按钮，授权后绿色 ✓（顺带弹一下做正反馈）
+    private var permissionSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Image(systemName: "lock.shield.fill")
+                    .foregroundColor(.nearPrimary)
+                Text("权限")
+                    .font(.headline)
+                Spacer()
+                if !isAccessibilityGranted {
+                    Text("\(Permissions.Kind.allCases.filter { !$0.isGranted }.count) 项待授权")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.15))
+                        .foregroundColor(.orange)
+                        .cornerRadius(8)
+                }
+            }
+
+            ForEach(Permissions.Kind.allCases) { kind in
+                HStack(spacing: 10) {
+                    Image(systemName: kind.symbol)
+                        .font(.system(size: 15))
+                        .foregroundColor(kind.isGranted ? .green : .nearPrimary)
+                        .frame(width: 22)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(kind.title)
+                            .font(.system(size: 14, weight: .medium))
+                        Text(kind.detail)
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if !kind.isGranted {
+                        Button("去授权") {
+                            // 先弹系统授权框；用户在系统设置里改完切回来，状态自动刷新
+                            Permissions.requestAccessibility()
+                            kind.openSettings()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.nearPrimary)
+                        .cornerRadius(7)
+                    }
+
+                    Image(systemName: kind.isGranted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(kind.isGranted ? Color.green : Color.orange)
+                        .help(kind.isGranted ? "已授权" : "未授权")
+                }
+                .padding(.vertical, 2)
+            }
+
+            HStack {
+                Text("授权后若仍不生效，点这里重新检测。")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                Spacer()
+                Button("重新检测") {
+                    // 强刷一次：不管之前是什么值，重新问系统
+                    let granted = Permissions.isAccessibilityTrusted
+                    if granted != isAccessibilityGranted {
+                        isAccessibilityGranted = granted
+                    }
+                    UserIntentMonitor.shared.checkAccessibility()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(.nearPrimary)
+            }
+        }
+        .padding(16)
+        .background(Color.white)
+        .cornerRadius(12)
+        .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // 用户去系统设置授权完切回来：刷新一次
+            checkAccessibilityStatus()
         }
     }
 
-    private func uninstallPI() {
-        if let err = PIIntegration.uninstall() {
-            piFeedback = "卸载失败：\(err)"
-        } else {
-            withAnimation { isPIIntegrated = false }
-            piFeedback = "已卸载"
+    /// 还在 DMG / 下载目录里跑时的提示：开机自启、授权、更新都会因此失效
+    @ViewBuilder
+    private var transientLocationWarning: some View {
+        if AppLocation.isTransient {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(.orange)
+                    .font(.system(size: 14))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("正在从临时位置运行")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.nearTextPrimary)
+                    Text("请先把 Near 拖进「应用程序」文件夹再打开，否则开机自启、权限授权、应用内更新都可能失效。")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(AppLocation.current)
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundColor(.secondary.opacity(0.7))
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.08))
+            .cornerRadius(10)
         }
     }
 
@@ -355,6 +491,7 @@ struct SettingsView: View {
 
     func saveGeneralSettings() {
         storageManager.saveGeneralSettings(isWindmillEnabled: isWindmillEnabled)
+        storageManager.saveDueScreenEnabled(isDueScreenEnabled)
         StatusBarManager.shared?.updateWindmillState()
         showSaveFeedback(message: "设置已保存")
     }
@@ -702,75 +839,6 @@ struct SettingsView: View {
                 
                 Divider()
                 
-                // PI 通知接入
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "bell.badge.fill")
-                            .foregroundColor(isPIIntegrated ? .green : .nearPrimary)
-                        Text("PI 通知接入")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.nearPrimary)
-                        Spacer()
-                        Text(isPIIntegrated ? "已启用" : "未安装")
-                            .font(.system(size: 11, weight: .bold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 3)
-                            .background((isPIIntegrated ? Color.green : Color.gray).opacity(0.15))
-                            .foregroundColor(isPIIntegrated ? .green : .gray)
-                            .cornerRadius(10)
-                    }
-                    
-                    Text(isPIIntegrated
-                         ? "PI 运行任务时，宠物会同步表演忙碌/成功/失败动作。"
-                         : "让 PI (Perplexity CLI) 干活时，宠物同步表演忙碌/成功/失败动作。")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                    
-                    if !isPIIntegrated {
-                        Button(action: installPI) {
-                            Label("一键安装 PI 扩展", systemImage: "arrow.down.circle.fill")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity).frame(height: 36)
-                                .background(LinearGradient(colors: [.nearPrimary, .nearSecondary], startPoint: .leading, endPoint: .trailing))
-                                .cornerRadius(10)
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        HStack(spacing: 10) {
-                            Button(action: {
-                                withAnimation { saveFeedbackMessage = "请重开 PI 会话生效" }
-                            }) {
-                                Label("已写入 ~/.pi/agent/extensions", systemImage: "checkmark.circle")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(.secondary)
-                                    .frame(maxWidth: .infinity).frame(height: 32)
-                                    .background(Color(hex: "#F1F5F9"))
-                                    .cornerRadius(8)
-                            }
-                            .buttonStyle(.plain)
-                            
-                            Button(action: uninstallPI) {
-                                Image(systemName: "trash")
-                                    .font(.system(size: 13))
-                                    .foregroundColor(.red.opacity(0.7))
-                                    .frame(width: 32, height: 32)
-                                    .background(Color.red.opacity(0.08))
-                                    .cornerRadius(8)
-                            }
-                            .buttonStyle(.plain)
-                            .help("卸载 PI 扩展")
-                        }
-                    }
-                    
-                    if let fb = piFeedback {
-                        Text(fb)
-                            .font(.system(size: 11))
-                            .foregroundColor(fb.contains("成功") || fb.contains("已") ? .green : .red)
-                    }
-                }
-                .padding(.vertical, 16)
-                
                 Divider()
                 
                 Toggle(isOn: $isPetSelfAwarenessEnabled) {
@@ -835,14 +903,18 @@ struct SettingsView: View {
                                 .font(.system(size: 11, weight: .bold))
                         }
                         
-                        Text("为了统计操作频率以实现更精准的互动，请在系统设置中授予 Near 辅助功能权限。")
+                        Text("这项需要「辅助功能」授权。到 设置 › 通用 › 权限 里授权后即可生效。")
                             .font(.system(size: 10))
                             .foregroundColor(.secondary)
-                        
+
                         Button(action: {
+                            // 统一到权限页：授权逻辑只在那里有一份，这里不重复实现
                             UserIntentMonitor.shared.requestAccessibility()
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                selectedTab = 0
+                            }
                         }) {
-                            Text("去开启权限")
+                            Text("去授权")
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundColor(.nearPrimary)
                                 .padding(.horizontal, 10)
@@ -920,7 +992,7 @@ struct SettingsView: View {
             .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
             
             Button(action: savePetSettings) {
-                Text("保存设置")
+                Text("保存桌宠设置")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity).frame(height: 40)
@@ -936,6 +1008,12 @@ struct SettingsView: View {
     
     private var appSettingsSection: some View {
         VStack(alignment: .leading, spacing: 20) {
+            // 权限（置顶）：功能不动时，用户第一眼该看到的地方
+            permissionSection
+
+            // 从 DMG / 下载目录里跑：先提醒，免得后面一堆玄学问题
+            transientLocationWarning
+
             // General Info
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
@@ -1002,8 +1080,24 @@ struct SettingsView: View {
                         }
                         .toggleStyle(SwitchToggleStyle(tint: .nearPrimary))
                         .padding(.vertical, 12)
-                        
+
                         Divider()
+
+                        Toggle(isOn: $isDueScreenEnabled) {
+                            HStack {
+                                Image(systemName: "rectangle.inset.filled.and.person.filled")
+                                    .foregroundColor(.nearTextSecondary)
+                                VStack(alignment: .leading) {
+                                    Text("到点全屏提醒")
+                                        .font(.system(size: 14, weight: .medium))
+                                    Text("倒计时到点时盖住整个屏幕，按 Esc 退出；错过的那几条不会弹")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(.nearTextSecondary)
+                                }
+                            }
+                        }
+                        .toggleStyle(SwitchToggleStyle(tint: .nearPrimary))
+                        .padding(.vertical, 12)
                         
                         Button(action: saveGeneralSettings) {
                             HStack {
@@ -1073,8 +1167,7 @@ struct SettingsView: View {
                         
                         HStack(spacing: 12) {
                             Button(action: {
-                                ClipboardManager.shared.clearUnpinnedHistory()
-                                showSaveFeedback(message: "已清空未置顶剪贴记录")
+                                pendingDestructiveAction = .clearClipboard
                             }) {
                                 HStack(spacing: 4) {
                                     Image(systemName: "trash")
@@ -1090,8 +1183,7 @@ struct SettingsView: View {
                             .buttonStyle(.plain)
                             
                             Button(action: {
-                                DropStationManager.shared.clearAll()
-                                showSaveFeedback(message: "已清空中转站")
+                                pendingDestructiveAction = .clearDropStation
                             }) {
                                 HStack(spacing: 4) {
                                     Image(systemName: "trash")
@@ -1313,7 +1405,7 @@ struct AIConfigSheet: View {
     /// 关闭思考的说明文字（与实际注入的参数保持一致）
     private var thinkingHint: String {
         if format == .anthropic {
-            return "请求携带 thinking=disabled，跳过推理过程"
+            return "按模型注入 thinking（DeepSeek=off，其它=disabled）"
         }
         if openAIEndpoint == .responses {
             return "推理模型降到最低思考档位 (reasoning.effort)"
@@ -1571,5 +1663,27 @@ struct AIConfigSheet: View {
                 }
             )
             .store(in: &cancellables)
+    }
+}
+
+/// 设置页里会「删数据」的操作：一律走确认弹窗
+enum DestructiveAction {
+    case clearClipboard
+    case clearDropStation
+
+    var title: String {
+        switch self {
+        case .clearClipboard: return "清空未置顶的剪贴记录？"
+        case .clearDropStation: return "清空中转站？"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .clearClipboard:
+            return "收藏的条目会保留，其余剪贴记录会被删除，无法撤销。"
+        case .clearDropStation:
+            return "中转站里暂存的文件引用会被全部移除（原文件不受影响），无法撤销。"
+        }
     }
 }
