@@ -538,8 +538,7 @@ struct ModalDropCardRow: View {
                     
                     if let text = item.textContent {
                         Button(action: {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(text, forType: .string)
+                            ClipboardManager.shared.writeText(text)
                             NotificationManager.shared.post(NearNotification(message: "已为陛下誊抄墨宝！📋", type: .fun, autoDismissDelay: 2.0))
                         }) {
                             Image(systemName: "doc.on.doc")
@@ -599,8 +598,7 @@ struct ModalDropCardRow: View {
             if let url = item.fileURL {
                 NSWorkspace.shared.open(url)
             } else if let text = item.textContent {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
+                ClipboardManager.shared.writeText(text)
                 NotificationManager.shared.post(NearNotification(message: "已为陛下誊抄墨宝！📋", type: .fun, autoDismissDelay: 2.0))
             }
         }
