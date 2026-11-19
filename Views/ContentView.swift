@@ -58,18 +58,39 @@ struct ContentView: View {
                          // Tab 3: Mine/Settings Placeholder
                          VStack(spacing: 0) {
                              PageHeader(title: "我的", showingSettingsSheet: $showingSettingsView)
-                             
-                             VStack {
+
+                             VStack(spacing: 16) {
                                  Image(systemName: "person.crop.circle")
                                     .font(.system(size: 50))
                                     .foregroundColor(.nearPrimary.opacity(0.3))
                                  Text("个人中心")
                                     .foregroundColor(.secondary)
-                                 
+
+                                 // 便签：主界面就能点到（原来只有右键菜单，太隐蔽）
+                                 Button {
+                                     StatusBarManager.shared?.showNotes()
+                                 } label: {
+                                     HStack(spacing: 8) {
+                                         Image(systemName: "note.text")
+                                         Text("便签")
+                                         Spacer()
+                                         Image(systemName: "chevron.right")
+                                             .font(.system(size: 11))
+                                             .foregroundColor(.nearTextSecondary)
+                                     }
+                                     .font(.system(size: 14, weight: .medium))
+                                     .foregroundColor(.nearTextPrimary)
+                                     .padding(.horizontal, 16)
+                                     .frame(width: 220, height: 44)
+                                     .background(Color.white)
+                                     .cornerRadius(12)
+                                     .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+                                 }
+                                 .buttonStyle(.plain)
+
                                  Button("打开设置") {
                                      showingSettingsView = true
                                  }
-                                 .padding(.top, 20)
                              }
                              .frame(maxWidth: .infinity, maxHeight: .infinity)
                          }
