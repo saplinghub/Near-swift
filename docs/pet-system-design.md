@@ -442,7 +442,7 @@ PI (Hook: near-pet.ts) ──TCP 127.0.0.1:47521──▶ PetCommandServer (Swif
 **落地文件**：
 - `Services/PetCommandServer.swift`：`NWListener` 绑定回环 47521，解析一行 JSON，回调主线程；只接受 127.0.0.1 连接。
 - `PetManager.startCommandServer()`：随 `showPet()` 启动、`hidePet()` 停止；收到命令 → 动作 + 可选台词。
-- `docs/pi-near-pet-hook.ts`：PI Hook 模板（安装到 `~/.pi/agent/hooks/near-pet.ts`），映射 agent_start→working、工具错误→failure、agent_end→success、session 生命周期→idle。
+- ~~`docs/pi-near-pet-hook.ts`~~：PI Hook 模板（**2026-11-19 随 PI 集成一并删除**，见文末）
 
 **验证**：网络收发链路已用独立 harness 实测（listener ↔ client JSON 收发正常）；Hook 语法经 node --check 通过。App ↔ Hook 全链路需运行 App 后实测。
 
@@ -466,5 +466,20 @@ PI (Hook: near-pet.ts) ──TCP 127.0.0.1:47521──▶ PetCommandServer (Swif
 
 1. **移除内置 Lottie 宠物（怪兽/舞娘）**：删除 `LottieView`、`Resources/lottie`、Lottie 依赖；桌宠统一为 codex 8×9 雪碧图社区宠物，内置示例为 `Resources/Pets/starcorn`（独角兽）。默认皮肤 `starcorn`。
 2. **台词拟人化**：远程命令不再硬编码生硬文案（"任务完成!"），PetManager 按语义生成古风台词（成功→"成了成了！奴才给您贺喜~🎉" 等）；PI 扩展只发语义、不发文案，文案由 App 侧统一生成。
-3. **设置页 PI 一键接入**：`Services/PIIntegration.swift` 管理 PI 扩展安装/卸载/状态；桌宠设置新增「PI 通知接入」卡片——检测 `~/.pi/agent/extensions/near-pet.ts` 是否已装、一键安装/卸载、状态提示。扩展监听 PI 生命周期（agent_start/agent_end/tool_execution_end）并把语义推给 App。
+3. ~~**设置页 PI 一键接入**~~：~~`Services/PIIntegration.swift`~~ 管理与 PI 的对接（**2026-11-19 已整体删除**，见文末）。
 4. 旧 Lottie 动画状态机类型（`PetAnimationState/Descriptor/Resolver/Playback`）删除，`refreshAnimationState` 收敛为 `director.reconcile` 转发。
+
+
+---
+
+## v3 更新（2026-11-19）：移除 PI 集成
+
+用户确认「PI 的东西没用了，用不到了」，整体删除：
+
+- 删除 `Services/PIIntegration.swift`（PI 扩展安装 / 卸载 / 状态检测）
+- 删除 `docs/pi-near-pet-hook.ts`、`docs/pi-hooks.md`（PI Hook 模板与说明）
+- 删除设置 › 桌宠页的「PI 通知接入」卡片，以及 `isPIIntegrated` / `piFeedback` / `installPI` / `uninstallPI`
+
+**保留** `Services/PetCommandServer.swift` 与 `Services/PetManager.swift` 里的命令通道（回环 `47521`）：
+它不只服务 PI，任何脚本 / 其它工具都能往里发 JSON 命令驱动桌宠动作，属于通用能力。
+只是现在**没有内置的安装入口**了，要接入得自己写客户端。

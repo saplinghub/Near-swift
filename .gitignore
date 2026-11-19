@@ -8,3 +8,7 @@
 /dist
 # /Resources/doc
 .ace-tool/
+# 本地编译缓存（沙箱里绕开 ~/.cache 用的）
+/.bl/
+# 参考项目快照（26M，只读参考，不进仓库）
+/other/
