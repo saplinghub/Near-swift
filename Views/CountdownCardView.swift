@@ -63,6 +63,7 @@ struct CountdownCardView: View {
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(.nearTextSecondary)
                     } else {
+                        // 读数走 CountdownFormatter（远粗近细）：剩几天只显示天，最后 1 分钟才走秒
                         if countdown.daysRemaining > 0 {
                             Text("剩余")
                                 .font(.system(size: 11, weight: .semibold))
@@ -81,6 +82,7 @@ struct CountdownCardView: View {
                             Text(countdown.timeRemainingString)
                                 .font(.system(size: 16, weight: .bold))
                                 .foregroundColor(.nearPrimary)
+                                .monospacedDigit()
                         }
                     }
 

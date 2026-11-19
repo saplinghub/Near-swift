@@ -80,22 +80,19 @@ struct CountdownEvent: Identifiable, Codable, Hashable {
         return max(0, min(1, elapsedDuration / totalDuration))
     }
 
-    var timeRemainingString: String {
-        if isCompleted {
-            return "已结束"
-        }
+    /// 距目标还剩多少秒（已结束为负）
+    var secondsRemaining: TimeInterval {
+        targetDate.timeIntervalSince(SharedUtils.now)
+    }
 
-        let days = daysRemaining
-        if days > 0 {
-            return "\(days)天"
-        } else {
-            let hours = hoursRemaining
-            if hours > 0 {
-                return "\(hours)小时"
-            } else {
-                return "\(minutesRemaining)分钟"
-            }
-        }
+    /// 卡片 / 列表里的读数：远粗近细（见 `CountdownFormatter`）
+    var timeRemainingString: String {
+        CountdownFormatter.reading(remaining: secondsRemaining)
+    }
+
+    /// 菜单栏那种窄位置的读数：「3天」「5时」「42分」，最后 1 分钟才走秒
+    var compactRemainingString: String {
+        CountdownFormatter.compact(remaining: secondsRemaining)
     }
 
     var totalDays: Int {

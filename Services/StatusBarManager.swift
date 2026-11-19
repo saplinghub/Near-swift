@@ -309,11 +309,29 @@ class StatusBarManager: NSObject, NSWindowDelegate, NSMenuDelegate {
                     self.countdownManager.unpinIfExpired(id: pinned.id)
                 }
             } else {
-                let days = pinned.daysRemaining
-                button.title = " \(days)天"
+                // 读数用紧凑写法（「3天」「5时」「42分」），最后 1 分钟才走秒——
+                // 菜单栏宽度有限，挂在那里的数字一直跳也吵
+                button.title = " \(pinned.compactRemainingString)"
+                scheduleTitleTick(for: pinned)
             }
         } else {
             button.title = ""
+            titleTickTimer?.invalidate()
+            titleTickTimer = nil
+        }
+    }
+
+    private var titleTickTimer: Timer?
+
+    /// 只剩 10 分钟内时每秒刷一次菜单栏读数（别的档一分钟才变一次，不用逐秒）。
+    /// 用一次性 Timer 自己续，不常驻 1 秒轮询：不在倒计时末尾时一点开销都没有
+    private func scheduleTitleTick(for pinned: CountdownEvent) {
+        titleTickTimer?.invalidate()
+        titleTickTimer = nil
+
+        guard CountdownFormatter.ticks(remaining: pinned.secondsRemaining) else { return }
+        titleTickTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
+            self?.updatePinnedTitle()
         }
     }
 
