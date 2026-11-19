@@ -46,4 +46,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         Logger.shared.log("=== App Launch Completed ===")
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // 全屏提醒若还开着，它的 Esc 拦截是全局的：不撤掉会让整个系统的 Esc 失效
+        DueScreenPanel.teardown()
+    }
 }

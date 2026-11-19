@@ -14,6 +14,8 @@ class StorageManager: ObservableObject {
     @Published var isHealthReminderEnabled: Bool = true
     @Published var isPetEnabled: Bool = true
     @Published var isWindmillEnabled: Bool = true
+    /// 倒计时到点时是否弹全屏提醒（盖住所有屏幕，按 Esc 退出），默认开
+    @Published var isDueScreenEnabled: Bool = true
     @Published var countdownSortMode: SortMode = .manual
 
     private let countdownsKey = "countdowns"
@@ -30,6 +32,7 @@ class StorageManager: ObservableObject {
     private let isHealthReminderKey = "isHealthReminderEnabled"
     private let isPetEnabledKey = "isPetEnabled"
     private let countdownSortModeKey = "countdownSortMode"
+    private let isDueScreenEnabledKey = "isDueScreenEnabled"
 
     init() {
         loadAll()
@@ -94,6 +97,7 @@ class StorageManager: ObservableObject {
         self.isHealthReminderEnabled = UserDefaults.standard.object(forKey: isHealthReminderKey) as? Bool ?? true
         self.isPetEnabled = UserDefaults.standard.object(forKey: isPetEnabledKey) as? Bool ?? true
         self.isWindmillEnabled = UserDefaults.standard.object(forKey: "isWindmillEnabled") as? Bool ?? true
+        self.isDueScreenEnabled = UserDefaults.standard.object(forKey: isDueScreenEnabledKey) as? Bool ?? true
         if let modeString = UserDefaults.standard.string(forKey: countdownSortModeKey), let mode = SortMode(rawValue: modeString) {
             self.countdownSortMode = mode
         }
@@ -181,6 +185,11 @@ class StorageManager: ObservableObject {
     func saveGeneralSettings(isWindmillEnabled: Bool) {
         self.isWindmillEnabled = isWindmillEnabled
         UserDefaults.standard.set(isWindmillEnabled, forKey: "isWindmillEnabled")
+    }
+
+    func saveDueScreenEnabled(_ enabled: Bool) {
+        self.isDueScreenEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: isDueScreenEnabledKey)
     }
     
     func saveSortMode(_ mode: SortMode) {
