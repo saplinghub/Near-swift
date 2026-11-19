@@ -14,6 +14,8 @@ struct AddCountdownView: View {
     
     @State private var aiInput: String = ""
     @State private var isParsing = false
+    /// 输入认不出时间时的提示（本地和 AI 都失败才有）
+    @State private var parseHint: String?
     
     @FocusState private var isAIFocused: Bool
     
@@ -77,7 +79,7 @@ struct AddCountdownView: View {
                         Text("AI 智能解析")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundColor(.secondary)
-                        
+
                         HStack(spacing: 8) {
                             TextField("例如：过年倒计时 / 今天下午3点有个会", text: $aiInput)
                                 .textFieldStyle(PlainTextFieldStyle())
@@ -94,6 +96,10 @@ struct AddCountdownView: View {
                                 .onTapGesture { isAIFocused = true }
                                 .onSubmit {
                                     parseAI()
+                                }
+                                .onChange(of: aiInput) { _ in
+                                    // 改了输入就把上次的失败提示收掉
+                                    if parseHint != nil { parseHint = nil }
                                 }
                             
                             Button(action: parseAI) {
@@ -116,6 +122,13 @@ struct AddCountdownView: View {
                             }
                             .buttonStyle(.plain)
                             .disabled(aiInput.isEmpty || isParsing)
+                        }
+
+                        if let parseHint {
+                            Text(parseHint)
+                                .font(.system(size: 11))
+                                .foregroundColor(.orange)
+                                .transition(.opacity)
                         }
                     }
                     
@@ -216,16 +229,21 @@ struct AddCountdownView: View {
                     isParsing = false
                     if case .failure(let error) = completion {
                         print("AI Parse Error: \(error.localizedDescription)")
+                        parseHint = "没认出时间，换个说法试试（如「下周五下午3点」）"
                     }
                 },
                 receiveValue: { event in
                     if let event = event {
+                        parseHint = nil
                         withAnimation {
                             self.name = event.name
                             self.startDate = event.startDate
                             self.targetDate = event.targetDate
                             self.selectedIcon = event.icon
                         }
+                    } else {
+                        // 本地和 AI 都没认出来：别静默失败，告诉用户能写什么
+                        parseHint = "没认出时间，换个说法试试（如「下周五下午3点」「3天后」）"
                     }
                 }
             )

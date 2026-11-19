@@ -71,9 +71,9 @@ class AIService: ObservableObject {
 
     /// 组织 body：根据格式差异化为 OpenAI / Responses / Anthropic 三种形态
     /// 关闭思考（disableThinking）会尽量让模型跳过推理、直接出结果以加快返回：
-    ///   - Anthropic: thinking={"type":"disabled"}
+    ///   - Anthropic 格式的 Claude: thinking={"type":"disabled"}
+    ///   - Anthropic 格式 + DeepSeek 模型: thinking={"type":"off"}（网关按 off/low/... 校验）
     ///   - OpenAI 推理模型(o1/o3/o4/gpt-5): 降到关闭/最低推理档位
-    ///   - DeepSeek: thinking={"type":"disabled"}
     ///   - 其它模型不注入（见 thinkingDisableParams）
     static func makeBody(for config: AIConfig, systemPrompt: String, userMessage: String, temperature: Double, maxTokens: Int?) -> [String: Any] {
         var body: [String: Any] = [
@@ -88,7 +88,7 @@ class AIService: ObservableObject {
                 body["max_tokens"] = maxTokens
             }
             if config.disableThinking {
-                body["thinking"] = ["type": "disabled"]
+                body["thinking"] = ["type": disabledThinkingType(forModel: config.model)]
             }
         case .openAI:
             switch config.openAIEndpoint {
@@ -119,7 +119,7 @@ class AIService: ObservableObject {
     }
 
     /// 按模型名返回「关闭思考」的附加参数，目前只覆盖 OpenAI 与 DeepSeek：
-    ///   - DeepSeek（deepseek-flash / deepseek-v4.1-flash 等）: OpenAI 格式用 thinking.type = disabled
+    ///   - DeepSeek（deepseek-flash / deepseek-v4.1-flash 等）: OpenAI 格式用 thinking.type = off
     ///   - OpenAI 推理模型(o1/o3/o4/gpt-5): 用 reasoning_effort / reasoning.effort 的关闭档位
     /// 识别不出来（如普通 gpt-4o）时返回空，避免严格端点因未知参数报 400。
     static func thinkingDisableParams(forModel model: String, endpoint: OpenAIEndpoint) -> [String: Any] {
@@ -127,9 +127,10 @@ class AIService: ObservableObject {
 
         // DeepSeek：官方 OpenAI 格式用 thinking.type 关闭；同时把 reasoning_effort 压到最低。
         // 因为部分聚合网关会忽略 thinking，只认 effort；压到 low 能大幅缩短思考耗时。
+        // 注意：thinking.type 只能是 off/low/medium/high/xhigh/max，传 disabled 会被网关 400。
         // Responses 格式不适用该字段。
         if m.contains("deepseek") {
-            return endpoint == .responses ? [:] : ["thinking": ["type": "disabled"], "reasoning_effort": "low"]
+            return endpoint == .responses ? [:] : ["thinking": ["type": "off"], "reasoning_effort": "low"]
         }
         // OpenAI 推理模型：降到关闭/最低档
         if let effort = reasoningEffortForDisable(model: m) {
@@ -146,6 +147,33 @@ class AIService: ObservableObject {
         if model.contains("gpt-5") || model.contains("gpt-6") { return "none" }
         if model.hasPrefix("o1") || model.hasPrefix("o3") || model.hasPrefix("o4") { return "low" }
         return nil
+    }
+
+    /// 「关闭思考」时 thinking.type 的取值，各家校验规则不同：
+    ///   - DeepSeek（以及 api.smallsapling.cn 这类统一网关）：只接受 off/low/medium/high/xhigh/max，
+    ///     传 Anthropic 的 disabled 会直接 400 Invalid option
+    ///   - Claude 官方：只接受 enabled/disabled
+    static func disabledThinkingType(forModel model: String) -> String {
+        model.lowercased().contains("deepseek") ? "off" : "disabled"
+    }
+
+    /// 去掉思考相关参数（服务端不认这些字段时用于降级重试）
+    static func removingThinkingParams(from body: [String: Any]) -> [String: Any]? {
+        var stripped = body
+        var removed = false
+        for key in ["thinking", "reasoning", "reasoning_effort"] where stripped[key] != nil {
+            stripped.removeValue(forKey: key)
+            removed = true
+        }
+        return removed ? stripped : nil
+    }
+
+    /// 是否为「思考参数不被服务端接受」导致的 400
+    /// 这类错误通常只回一句 Invalid option，不带字段名，因此一并匹配关键字
+    static func isThinkingParamRejection(_ error: Error) -> Bool {
+        guard let rejection = error as? ServerRejection, rejection.status == 400 else { return false }
+        let text = rejection.body.lowercased()
+        return text.contains("thinking") || text.contains("reasoning") || text.contains("invalid option")
     }
 
     /// 从各格式响应中提取纯文本（返回 nil 表示需要走 fallback）
@@ -185,6 +213,59 @@ class AIService: ObservableObject {
         return joined.isEmpty ? nil : joined
     }
 
+    /// 服务端非 200 的错误，保留状态码与响应体，便于判断能否降级重试
+    struct ServerRejection: LocalizedError {
+        let status: Int
+        let body: String
+        var errorDescription: String? {
+            "HTTP \(status): \(String(body.prefix(300)))"
+        }
+    }
+
+    /// 序列化 body 并发送，返回清洗后的纯文本
+    private func performRequest(
+        _ baseRequest: URLRequest,
+        body: [String: Any],
+        config: AIConfig,
+        logTag: String
+    ) -> AnyPublisher<String, Error> {
+        do {
+            let bodyData = try JSONSerialization.data(withJSONObject: body, options: .prettyPrinted)
+            var request = baseRequest
+            request.httpBody = bodyData
+            if let bodyString = String(data: bodyData, encoding: .utf8) {
+                LogManager.shared.append("[AI Request][\(logTag)] URL: \(request.url?.absoluteString ?? ""), Body: \(bodyString)")
+            }
+
+            return URLSession.shared.dataTaskPublisher(for: request)
+                .tryMap { data, response -> Data in
+                    guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+                        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                        let responseBody = String(data: data, encoding: .utf8) ?? ""
+                        LogManager.shared.append("[AI Error][\(logTag)] HTTP \(status): \(responseBody.prefix(500))")
+                        throw ServerRejection(status: status, body: responseBody)
+                    }
+                    return data
+                }
+                .tryMap { data -> String in
+                    // 1. 首选当前格式解析
+                    if let content = AIService.extractText(from: data, for: config) {
+                        LogManager.shared.append("[AI Response][\(logTag)] Content: \(content)")
+                        return self.cleanAIContent(content)
+                    }
+                    // 2. 跨格式兜底（兼容网关包装）
+                    if let fallback = AIService.extractFallbackText(from: data) {
+                        LogManager.shared.append("[AI Response][\(logTag)] Content (fallback): \(fallback)")
+                        return self.cleanAIContent(fallback)
+                    }
+                    throw NSError(domain: "AI Error", code: -1, userInfo: [NSLocalizedDescriptionKey: "AI 返回内容为空或无法解析"])
+                }
+                .eraseToAnyPublisher()
+        } catch {
+            return Fail(error: error).eraseToAnyPublisher()
+        }
+    }
+
     /// 发送单一 AI 请求，返回清洗后的纯文本内容
     private func sendAIRequest(
         userMessage: String,
@@ -211,66 +292,66 @@ class AIService: ObservableObject {
                 maxTokens: maxTokens
             )
 
-            do {
-                let bodyData = try JSONSerialization.data(withJSONObject: body, options: .prettyPrinted)
-                var request = request
-                request.httpBody = bodyData
-                if let bodyString = String(data: bodyData, encoding: .utf8) {
-                    LogManager.shared.append("[AI Request][\(logTag)] URL: \(request.url?.absoluteString ?? ""), Body: \(bodyString)")
+            self.performRequest(request, body: body, config: config, logTag: logTag)
+                .catch { [weak self] error -> AnyPublisher<String, Error> in
+                    // 网关/服务商不认注入的思考参数（400 Invalid option）时，去掉参数重试一次，
+                    // 避免换模型或换网关后整条链路直接失败；重试仍失败则回传原始错误以便定位。
+                    guard let self = self,
+                          AIService.isThinkingParamRejection(error),
+                          let retryBody = AIService.removingThinkingParams(from: body) else {
+                        return Fail(error: error).eraseToAnyPublisher()
+                    }
+                    LogManager.shared.append("[AI Retry][\(logTag)] 思考参数被拒绝，去掉 thinking/reasoning 后重试")
+                    return self.performRequest(request, body: retryBody, config: config, logTag: logTag)
+                        .mapError { retryError -> Error in
+                            LogManager.shared.append("[AI Retry][\(logTag)] 重试仍失败: \(retryError.localizedDescription)")
+                            return error
+                        }
+                        .eraseToAnyPublisher()
                 }
-
-                URLSession.shared.dataTaskPublisher(for: request)
-                    .tryMap { data, response -> Data in
-                        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
-                            if let httpResponse = response as? HTTPURLResponse,
-                               let body = String(data: data, encoding: .utf8) {
-                                LogManager.shared.append("[AI Error][\(logTag)] HTTP \(httpResponse.statusCode): \(body.prefix(500))")
-                            }
-                            throw URLError(.badServerResponse)
+                .receive(on: DispatchQueue.main)
+                .sink(
+                    receiveCompletion: { completion in
+                        self.isLoading = false
+                        if case .failure(let error) = completion {
+                            promise(.failure(error))
                         }
-                        return data
+                    },
+                    receiveValue: { content in
+                        promise(.success(content))
                     }
-                    .tryMap { data -> String in
-                        // 1. 首选当前格式解析
-                        if let content = AIService.extractText(from: data, for: config) {
-                            LogManager.shared.append("[AI Response][\(logTag)] Content: \(content)")
-                            return self.cleanAIContent(content)
-                        }
-                        // 2. 跨格式兜底（兼容网关包装）
-                        if let fallback = AIService.extractFallbackText(from: data) {
-                            LogManager.shared.append("[AI Response][\(logTag)] Content (fallback): \(fallback)")
-                            return self.cleanAIContent(fallback)
-                        }
-                        throw NSError(domain: "AI Error", code: -1, userInfo: [NSLocalizedDescriptionKey: "AI 返回内容为空或无法解析"])
-                    }
-                    .receive(on: DispatchQueue.main)
-                    .sink(
-                        receiveCompletion: { completion in
-                            self.isLoading = false
-                            if case .failure(let error) = completion {
-                                promise(.failure(error))
-                            }
-                        },
-                        receiveValue: { content in
-                            promise(.success(content))
-                        }
-                    )
-                    .store(in: &self.cancellables)
-            } catch {
-                self.isLoading = false
-                self.errorMessage = "JSON 序列化失败"
-                promise(.failure(error))
-            }
+                )
+                .store(in: &self.cancellables)
         }
     }
 
     // MARK: - Countdown Events
-    
+
+    /// 解析「下周五下午3点 交周报」这类自然语言。
+    ///
+    /// 顺序：本地解析能认出来的就直接用（不联网、无需 key，断网也能用）；
+    /// 认不出来才交给 AI（它还能润色标题、挑图标）；AI 失败（没配 key、断网、模型输出不是 JSON）时
+    /// 再退回本地解析——认不出就是 nil，交给界面提示用户。
     func parseCountdown(input: String) -> AnyPublisher<CountdownEvent?, Error> {
-        self.isLoading = true
         errorMessage = nil
 
+        let local = AIService.localCountdown(input: input)
+        // 本地认出时间就用它：省一次请求，断网也能建
+        if let local {
+            return Just(local)
+                .setFailureType(to: Error.self)
+                .eraseToAnyPublisher()
+        }
+
         let config = storageManager.activeAIConfig
+        // 没配 key：不可能是「AI 说得更好」，直接按本地结果（nil = 认不出）
+        guard !config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return Just<CountdownEvent?>(nil)
+                .setFailureType(to: Error.self)
+                .eraseToAnyPublisher()
+        }
+
+        self.isLoading = true
 
         let currentYear = SharedUtils.dateFormatter(format: "yyyy").string(from: Date())
         let currentMonth = SharedUtils.dateFormatter(format: "MM").string(from: Date())
@@ -302,7 +383,48 @@ class AIService: ObservableObject {
         }
         .decode(type: AIContentResponse.self, decoder: JSONDecoder())
         .map { $0.toCountdownEvent() }
+        // AI 挂了也别把用户晾着：能本地解析就用本地的（只是认不出时返回 nil）
+        .catch { error -> Just<CountdownEvent?> in
+            LogManager.shared.append("[AI Parse] 失败，回退本地解析: \(error.localizedDescription)")
+            return Just(AIService.localCountdown(input: input))
+        }
+        .setFailureType(to: Error.self)
         .eraseToAnyPublisher()
+    }
+
+    /// 本地解析「下周五下午3点 交周报」（不联网）。认不出时间给 nil。
+    /// 标题用原话里去掉时间后剩下的内容，图标按关键词猜一个。
+    static func localCountdown(input: String) -> CountdownEvent? {
+        guard let parsed = NaturalTimeParser.parse(input) else { return nil }
+        return CountdownEvent(
+            id: UUID(),
+            name: parsed.title ?? "新倒计时",
+            startDate: SharedUtils.now,
+            targetDate: parsed.date,
+            icon: AIService.guessIcon(for: input)
+        )
+    }
+
+    /// 按关键词给个图标（本地解析没有模型可用，只能猜；用户随时能改）
+    static func guessIcon(for text: String) -> IconType {
+        let rules: [(IconType, [String])] = [
+            (.birthday, ["生日", "诞辰"]),
+            (.anniversary, ["纪念", "周年", "结婚"]),
+            (.gift, ["礼物", "节日", "圣诞", "春节", "过年", "新年"]),
+            (.work, ["工作", "上线", "发布", "截止", "项目", "周报", "汇报", "开会", "会议"]),
+            (.code, ["代码", "开发", "编程", "重构", "版本"]),
+            (.study, ["考试", "学习", "考研", "复习", "答辩", "论文"]),
+            (.travel, ["旅游", "旅行", "出发", "航班", "机票", "假期", "放假"]),
+            (.sports, ["运动", "健身", "跑步", "比赛"]),
+            (.headphones, ["音乐", "演唱会", "听歌"]),
+            (.game, ["游戏", "开服", "公测"]),
+            (.shopping, ["购物", "买", "快递", "还款", "房租", "交费"]),
+            (.leaf, ["假期", "休息", "旅行"]),
+        ]
+        for (icon, words) in rules where words.contains(where: { text.contains($0) }) {
+            return icon
+        }
+        return .star
     }
     
     func analyzeLogs(content: String, logType: String) -> AnyPublisher<String, Error> {
