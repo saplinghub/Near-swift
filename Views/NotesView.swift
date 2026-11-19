@@ -1,0 +1,424 @@
+import SwiftUI
+
+/// 全部便签窗口：左边列表（标题 + 摘要），右边编辑（标题 + 正文 + 纸色）。
+///
+/// 第一期只做「能记能看」：纯文本正文、8 种纸色、搜索、归档、固定、最近删除。
+/// 任务方框、Markdown、行内图片在后续批次（见 `docs/notes-port-plan.md`）。
+struct NotesView: View {
+    @ObservedObject private var store = NoteStore.shared
+    @State private var selectedID: UUID?
+    @State private var keyword = ""
+    @State private var scope: Scope = .active
+    /// 正在编辑的草稿（选中项的可编辑副本）
+    @State private var draft = NoteDraft.empty
+
+    enum Scope: String, CaseIterable, Identifiable {
+        case active = "全部"
+        case archived = "已归档"
+        case trash = "最近删除"
+        var id: String { rawValue }
+    }
+
+    private var list: [Note] {
+        switch scope {
+        case .active: return store.search(keyword)
+        case .archived: return store.archivedNotes
+        case .trash: return store.deletedNotes
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
+            editor
+        }
+        .frame(minWidth: 720, minHeight: 460)
+        .background(Color.nearBackgroundStart)
+        .onAppear { selectFirstIfNeeded() }
+        .onChange(of: scope) { _ in
+            selectedID = nil
+            selectFirstIfNeeded()
+        }
+    }
+
+    // MARK: - 左：列表
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            // 搜索 + 新建
+            HStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11))
+                        .foregroundColor(.nearTextSecondary)
+                    TextField("搜索便签", text: $keyword)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .background(Color.white)
+                .cornerRadius(7)
+
+                Button {
+                    createNote()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 28, height: 28)
+                        .background(Color.nearPrimary)
+                        .cornerRadius(7)
+                }
+                .buttonStyle(.plain)
+                .help("新建便签")
+            }
+            .padding(10)
+
+            // 分区
+            Picker("", selection: $scope) {
+                ForEach(Scope.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
+
+            Divider()
+
+            if list.isEmpty {
+                VStack(spacing: 6) {
+                    Spacer()
+                    Image(systemName: scope == .trash ? "trash" : "note.text")
+                        .font(.system(size: 22))
+                        .foregroundColor(.nearTextLight)
+                    Text(emptyHint)
+                        .font(.system(size: 11))
+                        .foregroundColor(.nearTextSecondary)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(list) { note in
+                            row(note)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+
+            if scope == .trash, !list.isEmpty {
+                Divider()
+                Button("清空最近删除") {
+                    store.emptyTrash()
+                    selectedID = nil
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11))
+                .foregroundColor(.nearHoverRed)
+                .padding(.vertical, 8)
+            }
+        }
+        .frame(width: 260)
+        .background(Color.nearBackgroundEnd)
+    }
+
+    private var emptyHint: String {
+        switch scope {
+        case .active: return keyword.isEmpty ? "还没有便签，点 + 新建" : "没找到匹配的便签"
+        case .archived: return "没有归档的便签"
+        case .trash: return "最近删除是空的"
+        }
+    }
+
+    private func row(_ note: Note) -> some View {
+        let isSelected = note.id == selectedID
+        let paper = NotePaper.of(note)
+        return Button {
+            select(note)
+        } label: {
+            HStack(spacing: 8) {
+                // 纸色圆点
+                Circle()
+                    .fill(paper.strip(false))
+                    .frame(width: 8, height: 8)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        if note.isPinned {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 8))
+                                .foregroundColor(.nearPrimary)
+                        }
+                        Text(note.displayTitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.nearTextPrimary)
+                            .lineLimit(1)
+                    }
+                    let preview = scope == .trash
+                        ? "还剩 \(NoteStore.daysLeft(for: note)) 天"
+                        : note.preview
+                    if !preview.isEmpty {
+                        Text(preview)
+                            .font(.system(size: 10))
+                            .foregroundColor(.nearTextSecondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(isSelected ? Color.nearPrimary.opacity(0.12) : Color.clear)
+            .cornerRadius(6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if scope == .trash {
+                Button("放回") { store.restore(note.id); selectFirstIfNeeded() }
+                Button("永久删除", role: .destructive) { store.erase(note.id); selectFirstIfNeeded() }
+            } else {
+                Button(note.isPinned ? "取消固定" : "固定") { store.togglePin(note.id) }
+                Button(note.isArchived ? "取消归档" : "归档") {
+                    store.toggleArchive(note.id)
+                    if selectedID == note.id { selectedID = nil; selectFirstIfNeeded() }
+                }
+                Divider()
+                Button("删除", role: .destructive) {
+                    store.delete(note.id)
+                    selectedID = nil
+                    selectFirstIfNeeded()
+                }
+            }
+        }
+    }
+
+    // MARK: - 右：编辑
+
+    @ViewBuilder
+    private var editor: some View {
+        if scope == .trash {
+            trashDetail
+        } else if draft.id == nil {
+            VStack(spacing: 8) {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 26))
+                    .foregroundColor(.nearTextLight)
+                Text("选一条便签，或者点左上角 + 新建")
+                    .font(.system(size: 12))
+                    .foregroundColor(.nearTextSecondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            activeEditor
+        }
+    }
+
+    private var activeEditor: some View {
+        let paper = NotePaper.of(color: draft.color)
+        return VStack(spacing: 0) {
+            // 工具栏
+            HStack(spacing: 8) {
+                Text(paper.name)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(.nearTextSecondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(paper.strip(false).opacity(0.18))
+                    .cornerRadius(5)
+
+                Spacer()
+
+                // 纸色圆点
+                HStack(spacing: 5) {
+                    ForEach(0..<Note.colorCount, id: \.self) { index in
+                        let p = NotePaper.of(color: index)
+                        Circle()
+                            .fill(p.strip(false))
+                            .frame(width: 12, height: 12)
+                            .overlay(
+                                Circle().stroke(
+                                    draft.color == index ? Color.nearTextPrimary : Color.clear,
+                                    lineWidth: 1.5)
+                            )
+                            .onTapGesture {
+                                draft.color = index
+                                commit()
+                            }
+                            .help(p.name)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider()
+
+            // 标题
+            TextField("标题（留空就用正文第一行）", text: $draft.title)
+                .textFieldStyle(.plain)
+                .font(.system(size: 16, weight: .semibold))
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .onChange(of: draft.title) { _ in commit() }
+
+            // 正文（TextEditor 在 macOS 12 上自带白底，靠 mask 让它融进纸色）
+            TextEditor(text: $draft.body)
+                .font(.system(size: 13))
+                .colorMultiply(paper.ink(false))
+                .background(Color.clear)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .onChange(of: draft.body) { _ in commit() }
+
+            Divider()
+
+            HStack(spacing: 10) {
+                Text(modifiedHint)
+                    .font(.system(size: 10))
+                    .foregroundColor(.nearTextSecondary)
+                Spacer()
+                Text("\(draft.body.count) 字")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.nearTextSecondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+        }
+        .background(paper.paper(false))
+    }
+
+    private var modifiedHint: String {
+        let f = DateFormatter()
+        f.dateFormat = "M月d日 HH:mm"
+        return "改于 \(f.string(from: draft.modifiedAt))"
+    }
+
+    private var trashDetail: some View {
+        Group {
+            if let note = list.first(where: { $0.id == selectedID }) {
+                let paper = NotePaper.of(note)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("最近删除，还剩 \(NoteStore.daysLeft(for: note)) 天")
+                            .font(.system(size: 11))
+                            .foregroundColor(.nearHoverRed)
+                        Spacer()
+                        Button("放回") { store.restore(note.id); selectFirstIfNeeded() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(.nearPrimary)
+                        Button("永久删除") { store.erase(note.id); selectFirstIfNeeded() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(.nearHoverRed)
+                    }
+                    .padding(12)
+                    Divider()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(note.displayTitle)
+                                .font(.system(size: 16, weight: .semibold))
+                            Text(note.body)
+                                .font(.system(size: 13))
+                                .textSelection(.enabled)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                    }
+                }
+                .background(paper.paper(false).opacity(0.6))
+            } else {
+                Text("选一条看看")
+                    .font(.system(size: 12))
+                    .foregroundColor(.nearTextSecondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    // MARK: - 行为
+
+    private func selectFirstIfNeeded() {
+        guard selectedID == nil, scope != .trash else { return }
+        if let first = list.first { select(first) }
+    }
+
+    private func select(_ note: Note) {
+        selectedID = note.id
+        draft = NoteDraft(note)
+    }
+
+    /// 新建一条：复用的空便签也走同一套
+    private func createNote() {
+        let note = store.create()
+        scope = .active
+        keyword = ""
+        select(note)
+    }
+
+    /// 把草稿写回仓库（正文太长就不接受这次输入）
+    private func commit() {
+        guard let id = draft.id else { return }
+        guard NoteStore.fitsBodyLimit(draft.body) else { return }
+        var note = Note(
+            id: id,
+            title: draft.title,
+            body: draft.body,
+            color: draft.color,
+            createdAt: draft.createdAt,
+            modifiedAt: draft.modifiedAt,
+            isArchived: draft.isArchived,
+            isPinned: draft.isPinned,
+            order: draft.order
+        )
+        store.update(note)
+    }
+}
+
+/// 编辑中的草稿：和 Note 分开，避免每次输入都改仓库对象（也便于以后接撤销栈）
+struct NoteDraft {
+    var id: UUID?
+    var title: String
+    var body: String
+    var color: Int
+    var createdAt: Date
+    var modifiedAt: Date
+    var isArchived: Bool
+    var isPinned: Bool
+    var order: Double
+
+    static let empty = NoteDraft(
+        id: nil, title: "", body: "", color: 0,
+        createdAt: Date(), modifiedAt: Date(),
+        isArchived: false, isPinned: false, order: 0)
+
+    init(_ note: Note) {
+        id = note.id
+        title = note.title
+        body = note.body
+        color = note.color
+        createdAt = note.createdAt
+        modifiedAt = note.modifiedAt
+        isArchived = note.isArchived
+        isPinned = note.isPinned
+        order = note.order
+    }
+
+    init(id: UUID?, title: String, body: String, color: Int, createdAt: Date,
+         modifiedAt: Date, isArchived: Bool, isPinned: Bool, order: Double) {
+        self.id = id
+        self.title = title
+        self.body = body
+        self.color = color
+        self.createdAt = createdAt
+        self.modifiedAt = modifiedAt
+        self.isArchived = isArchived
+        self.isPinned = isPinned
+        self.order = order
+    }
+}

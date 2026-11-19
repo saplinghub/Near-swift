@@ -71,7 +71,14 @@ class StatusBarManager: NSObject, NSWindowDelegate, NSMenuDelegate {
         hideItem.tag = 2 // Tag for dynamic enable
         hideItem.target = self
         menu.addItem(hideItem)
-        
+
+        menu.addItem(NSMenuItem.separator())
+
+        let notesItem = NSMenuItem(title: "便签…", action: #selector(showNotes), keyEquivalent: "n")
+        notesItem.keyEquivalentModifierMask = [.command, .shift]
+        notesItem.target = self
+        menu.addItem(notesItem)
+
         menu.addItem(NSMenuItem.separator())
         let quitItem = NSMenuItem(title: "退出 Near", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
@@ -114,6 +121,12 @@ class StatusBarManager: NSObject, NSWindowDelegate, NSMenuDelegate {
     
     @objc func quitApp() {
         NSApp.terminate(nil)
+    }
+
+    /// 打开全部便签窗口（菜单栏「便签…」和主界面入口都走这里）
+    @objc func showNotes() {
+        if isWindowVisible { hideWindow() }
+        NotesWindowController.shared.show()
     }
     
     private func loadFanFrames() {
