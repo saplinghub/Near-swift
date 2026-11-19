@@ -45,13 +45,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // 调试：带 --open-notes 启动时直接打开便签窗口（自动化验证用）
-        if CommandLine.arguments.contains("--open-notes") {
+        if NoteFeature.isEnabled, CommandLine.arguments.contains("--open-notes") {
             NotesWindowController.shared.show()
         }
 
         // 便签仓库启动时就初始化：一是让示例便签和数据尽早落盘，
         // 二是「最近删除」的到期清理要在开机时跑一次（不是等到用户点开才清）
-        _ = NoteStore.shared
+        if NoteFeature.isEnabled {
+            _ = NoteStore.shared
+        }
 
         Logger.shared.log("=== App Launch Completed ===")
     }

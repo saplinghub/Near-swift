@@ -66,7 +66,8 @@ struct ContentView: View {
                                  Text("个人中心")
                                     .foregroundColor(.secondary)
 
-                                 // 便签：主界面就能点到（原来只有右键菜单，太隐蔽）
+                                 // 便签（NoteFeature.isEnabled 关着时不显示）
+                                 if NoteFeature.isEnabled {
                                  Button {
                                      StatusBarManager.shared?.showNotes()
                                  } label: {
@@ -87,6 +88,7 @@ struct ContentView: View {
                                      .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
                                  }
                                  .buttonStyle(.plain)
+                                 }
 
                                  Button("打开设置") {
                                      showingSettingsView = true

@@ -74,12 +74,14 @@ class StatusBarManager: NSObject, NSWindowDelegate, NSMenuDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        let notesItem = NSMenuItem(title: "便签…", action: #selector(showNotes), keyEquivalent: "n")
-        notesItem.keyEquivalentModifierMask = [.command, .shift]
-        notesItem.target = self
-        menu.addItem(notesItem)
-
-        menu.addItem(NSMenuItem.separator())
+        // 便签（NoteFeature.isEnabled 关着时不显示）
+        if NoteFeature.isEnabled {
+            let notesItem = NSMenuItem(title: "便签…", action: #selector(showNotes), keyEquivalent: "n")
+            notesItem.keyEquivalentModifierMask = [.command, .shift]
+            notesItem.target = self
+            menu.addItem(notesItem)
+            menu.addItem(NSMenuItem.separator())
+        }
         let quitItem = NSMenuItem(title: "退出 Near", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
