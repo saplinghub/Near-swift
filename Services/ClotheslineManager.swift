@@ -1,6 +1,43 @@
 import AppKit
 import SwiftUI
 
+/// 晾衣绳触发感应区域（支持 Mac 触发角模式与整栏模式）
+enum ClotheslineTriggerArea: String, CaseIterable, Identifiable, Codable {
+    case topRight = "topRight"       // 屏幕右上角 (默认推荐)
+    case topLeft = "topLeft"         // 屏幕左上角
+    case topEdge = "topEdge"         // 整条屏幕顶栏 (原经典模式)
+    case manualOnly = "manualOnly"   // 仅快捷键 (⌥L)
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .topRight: return "屏幕右上角 (推荐)"
+        case .topLeft: return "屏幕左上角"
+        case .topEdge: return "整条屏幕顶栏"
+        case .manualOnly: return "仅快捷键 (⌥L)"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .topRight: return "arrow.up.right.square.fill"
+        case .topLeft: return "arrow.up.left.square.fill"
+        case .topEdge: return "menubar.arrow.up.rectangle"
+        case .manualOnly: return "keyboard"
+        }
+    }
+
+    var hint: String {
+        switch self {
+        case .topRight: return "鼠标推入屏幕右上角停歇触发，极难误触，如 Mac 触发角般优雅自然"
+        case .topLeft: return "鼠标推入屏幕左上角停歇触发"
+        case .topEdge: return "鼠标移到屏幕顶部任意位置停留即触发"
+        case .manualOnly: return "关闭鼠标热区感应，仅通过快捷键 ⌥L 或便签顶栏按钮呼出"
+        }
+    }
+}
+
 /// 挂在晾衣绳上的项目（便签、中转站文件/图片、剪贴板置顶记录）
 enum ClotheslineItem: Identifiable, Equatable {
     case note(Note)
@@ -39,7 +76,7 @@ final class ClotheslineModel: ObservableObject {
 /// 2. 屏幕顶栏微风感应（多屏安全、高灵敏悬停滑入与精准防呆移出收纳）
 /// 3. 管理便签与文件的挂载、取下、交互
 @MainActor
-final class ClotheslineManager: NSObject {
+final class ClotheslineManager: NSObject, ObservableObject {
     static let shared = ClotheslineManager()
 
     let model = ClotheslineModel()
@@ -59,7 +96,16 @@ final class ClotheslineManager: NSObject {
     private var leaveTicks: Int = 0
     private var isExpanded = false
 
+    /// 触发感应区域配置（默认右上角触发角模式）
+    @Published var triggerArea: ClotheslineTriggerArea {
+        didSet {
+            UserDefaults.standard.set(triggerArea.rawValue, forKey: "clothesline_trigger_area")
+        }
+    }
+
     override init() {
+        let savedRaw = UserDefaults.standard.string(forKey: "clothesline_trigger_area") ?? ClotheslineTriggerArea.topRight.rawValue
+        self.triggerArea = ClotheslineTriggerArea(rawValue: savedRaw) ?? .topRight
         super.init()
         setupNotificationObservers()
     }
@@ -280,6 +326,24 @@ final class ClotheslineManager: NSObject {
         leaveTicks = 0
     }
 
+    /// 计算指定屏幕上的触发区域（支持右上角/左上角/整条顶栏）
+    func triggerRect(for screen: NSScreen) -> CGRect? {
+        switch triggerArea {
+        case .topRight:
+            // 屏幕右上角热区 (宽 72pt, 高 40pt)
+            return CGRect(x: screen.frame.maxX - 72, y: screen.frame.maxY - 40, width: 72, height: 40)
+        case .topLeft:
+            // 屏幕左上角热区 (宽 72pt, 高 40pt)
+            return CGRect(x: screen.frame.minX, y: screen.frame.maxY - 40, width: 72, height: 40)
+        case .topEdge:
+            // 整条屏幕顶栏 (宽 100%, 高 32pt)
+            return CGRect(x: screen.frame.minX, y: screen.frame.maxY - 32, width: screen.frame.width, height: 32)
+        case .manualOnly:
+            // 仅快捷键呼出，关闭鼠标感应
+            return nil
+        }
+    }
+
     private func checkMouseState() {
         guard !currentItems.isEmpty else {
             stopMonitor()
@@ -288,10 +352,15 @@ final class ClotheslineManager: NSObject {
 
         let mouse = NSEvent.mouseLocation
         guard let screen = currentTargetScreen() else { return }
-        let topStrip = CGRect(x: screen.frame.minX, y: screen.frame.maxY - 32, width: screen.frame.width, height: 32)
 
         if !isExpanded {
-            if topStrip.contains(mouse) {
+            // 未展开状态：若处于仅手动模式，不感应鼠标
+            guard let triggerZone = triggerRect(for: screen) else {
+                enterTicks = 0
+                return
+            }
+
+            if triggerZone.contains(mouse) {
                 enterTicks += 1
                 // 停留满 2 次心跳（约 0.24 秒），轻盈滑下展开
                 if enterTicks >= 2 {
@@ -302,11 +371,12 @@ final class ClotheslineManager: NSObject {
                 enterTicks = 0
             }
         } else {
-            if isMouseOverPanelOrStrip(mouse: mouse, on: screen) {
+            // 已展开状态：鼠标在面板内或在触发区内，保持展开
+            if isMouseOverPanelOrTriggerArea(mouse: mouse, on: screen) {
                 leaveTicks = 0
             } else {
                 leaveTicks += 1
-                // 离开面板与顶栏超过 3 次心跳（约 0.36 秒），平滑收缩隐藏
+                // 离开面板与热区超过 3 次心跳（约 0.36 秒），平滑收缩隐藏
                 if leaveTicks >= 3 {
                     hide()
                     leaveTicks = 0
@@ -315,10 +385,13 @@ final class ClotheslineManager: NSObject {
         }
     }
 
-    private func isMouseOverPanelOrStrip(mouse: NSPoint, on screen: NSScreen) -> Bool {
-        let topStrip = CGRect(x: screen.frame.minX, y: screen.frame.maxY - 36, width: screen.frame.width, height: 36)
-        if topStrip.contains(mouse) { return true }
-        if let p = panel, p.frame.insetBy(dx: -5, dy: -10).contains(mouse) { return true }
+    private func isMouseOverPanelOrTriggerArea(mouse: NSPoint, on screen: NSScreen) -> Bool {
+        if let triggerZone = triggerRect(for: screen), triggerZone.contains(mouse) {
+            return true
+        }
+        if let p = panel, p.frame.insetBy(dx: -10, dy: -10).contains(mouse) {
+            return true
+        }
         return false
     }
 

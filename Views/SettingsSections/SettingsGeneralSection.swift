@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 通用设置 Section（包含权限检测、运行位置警告、应用信息、功能开关、文书阁存储清理）
 struct SettingsGeneralSection: View {
+    @ObservedObject private var clotheslineManager = ClotheslineManager.shared
     @Binding var isWindmillEnabled: Bool
     @Binding var isDueScreenEnabled: Bool
     @Binding var isShakeToSummonShelfEnabled: Bool
@@ -225,6 +226,51 @@ struct SettingsGeneralSection: View {
                             
                             Spacer()
                         }
+                    }
+                }
+                .padding(16)
+                .background(Color.white)
+                .cornerRadius(12)
+                .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+
+                // 顶栏晾衣绳触发设置（支持 Mac 触发角模式）
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Image(systemName: "hanger")
+                            .foregroundColor(.nearPrimary)
+                        Text("顶栏晾衣绳触发设置")
+                            .font(.headline)
+                        Spacer()
+                        Text("快捷键 ⌥L")
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color(hex: "#F1F5F9"))
+                            .cornerRadius(4)
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("触发位置（类 Mac 触发角，告别误触）")
+                            .font(.system(size: 13, weight: .medium))
+                        
+                        Picker("", selection: $clotheslineManager.triggerArea) {
+                            ForEach(ClotheslineTriggerArea.allCases) { area in
+                                Text(area.title).tag(area)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+
+                        HStack(spacing: 5) {
+                            Image(systemName: clotheslineManager.triggerArea.icon)
+                                .font(.system(size: 12))
+                                .foregroundColor(.nearPrimary)
+                            Text(clotheslineManager.triggerArea.hint)
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.top, 2)
                     }
                 }
                 .padding(16)
