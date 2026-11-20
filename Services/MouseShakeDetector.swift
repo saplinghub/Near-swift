@@ -2,12 +2,12 @@ import AppKit
 import Foundation
 
 /// 拖拽时摇晃鼠标检测器（仿 Dropover / Yoink 体验）：
-/// 当用户在全局拖拽文件/文本时（左键按住拖动），若快速左右摇晃鼠标，即可就地呼出百宝托盘
+/// 当用户在全局（Finder / 其他 App）拖拽外部文件/文本时（左键按住拖动），若快速左右摇晃鼠标，即可就地呼出百宝托盘。
+/// 注意：严格排除拖动桌宠、拖动便签或在 Near 自身窗口内的交互，杜绝任何误触！
 final class MouseShakeDetector {
     static let shared = MouseShakeDetector()
     
     private var globalMonitor: Any?
-    private var localMonitor: Any?
     private weak var storageManager: StorageManager?
     
     // 摇晃检测状态变量
@@ -24,15 +24,10 @@ final class MouseShakeDetector {
         self.storageManager = storageManager
         stop()
         
-        // 全局监听左键拖拽（Finder / 其他 App 拖拽文件时触发）与释放
+        // 仅全局监听外部 App（Finder、浏览器等）的左键拖拽与释放
+        // 严格不添加 localMonitor，确保本 App 内部对桌宠、便利贴、主窗口的拖动绝不触发摇晃召唤
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
             self?.handleEvent(event)
-        }
-        
-        // 本地监听（本 App 内部拖动）
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
-            self?.handleEvent(event)
-            return event
         }
     }
     
@@ -40,10 +35,6 @@ final class MouseShakeDetector {
         if let g = globalMonitor {
             NSEvent.removeMonitor(g)
             globalMonitor = nil
-        }
-        if let l = localMonitor {
-            NSEvent.removeMonitor(l)
-            localMonitor = nil
         }
         reset()
     }
@@ -66,7 +57,32 @@ final class MouseShakeDetector {
         
         guard event.type == .leftMouseDragged else { return }
         
-        // 若托盘已经处于可见状态，不再重复检测
+        // 1. 若桌宠正在被用户拖拽移动，绝对不触发中转站！
+        if PetManager.shared.model.isDragging {
+            reset()
+            return
+        }
+        
+        let currentPoint = NSEvent.mouseLocation
+        
+        // 2. 若鼠标当前位于桌宠窗口或附近（用户正在拖拽或把玩桌宠），严格忽略
+        if let petWin = PetManager.shared.petWindow, petWin.isVisible {
+            if petWin.frame.insetBy(dx: -25, dy: -25).contains(currentPoint) {
+                reset()
+                return
+            }
+        }
+        
+        // 3. 若鼠标当前位于 Near 的任何已有可见窗口内（如便利贴、主面板、气泡），严格忽略内部拖拽
+        for window in NSApp.windows where window.isVisible {
+            guard !(window is DropShelfPanel) else { continue }
+            if window.frame.contains(currentPoint) {
+                reset()
+                return
+            }
+        }
+        
+        // 4. 若托盘已经处于可见状态，不再重复检测
         if DropShelfPanel.shared.isVisible {
             reset()
             return
@@ -78,7 +94,6 @@ final class MouseShakeDetector {
             return
         }
         
-        let currentPoint = NSEvent.mouseLocation
         guard let prev = lastPoint else {
             lastPoint = currentPoint
             shakeStartTime = now

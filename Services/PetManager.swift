@@ -10,7 +10,7 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
     private(set) var petBundle: PetBundle? = nil
     /// 雪碧图皮肤时的帧驱动器
     private var director: PetDirector?
-    private var petWindow: PetWindow?
+    private(set) var petWindow: PetWindow?
     private var bubbleWindow: BubbleWindow?
     private var checkTimer: Timer?
     private var walkTimer: Timer?
