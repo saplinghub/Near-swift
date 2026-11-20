@@ -51,6 +51,28 @@ class DropShelfPanel: NSPanel {
         setupMonitors()
     }
     
+    /// 当用户拖拽文件摇晃鼠标时，直接在光标旁就地展开托盘
+    func showNearMouse(mousePoint: NSPoint) {
+        let screen = NSScreen.screens.first(where: { NSPointInRect(mousePoint, $0.frame) })?.visibleFrame ?? (NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900))
+        let w: CGFloat = 220
+        let h: CGFloat = 280
+        
+        // 默认显示在鼠标右下方，留出 20pt 间隙便于直接松手拖放
+        var targetX = mousePoint.x + 20
+        if targetX + w > screen.maxX - 10 {
+            targetX = mousePoint.x - w - 20
+        }
+        var targetY = mousePoint.y - h / 2
+        if targetY < screen.minY + 10 { targetY = screen.minY + 10 }
+        if targetY + h > screen.maxY - 10 { targetY = screen.maxY - h - 10 }
+        
+        self.setFrame(NSRect(x: targetX, y: targetY, width: w, height: h), display: true)
+        self.orderFrontRegardless()
+        setupMonitors()
+        
+        PetManager.shared.saySomething(text: "陛下摇晃召唤，百宝托盘奉上！📦", type: .system)
+    }
+    
     func toggleNearPet(petFrame: NSRect) {
         if isVisible {
             dismissShelf()

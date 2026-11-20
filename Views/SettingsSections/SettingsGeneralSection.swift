@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsGeneralSection: View {
     @Binding var isWindmillEnabled: Bool
     @Binding var isDueScreenEnabled: Bool
+    @Binding var isShakeToSummonShelfEnabled: Bool
     @Binding var isAccessibilityGranted: Bool
     @Binding var pendingDestructiveAction: DestructiveAction?
     @Binding var isDebugMode: Bool
@@ -97,6 +98,24 @@ struct SettingsGeneralSection: View {
                                     Text("到点全屏提醒")
                                         .font(.system(size: 14, weight: .medium))
                                     Text("倒计时到点时盖住整个屏幕，按 Esc 退出；错过的那几条不会弹")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(.nearTextSecondary)
+                                }
+                            }
+                        }
+                        .toggleStyle(SwitchToggleStyle(tint: .nearPrimary))
+                        .padding(.vertical, 12)
+                        
+                        Divider()
+
+                        Toggle(isOn: $isShakeToSummonShelfEnabled) {
+                            HStack {
+                                Image(systemName: "hand.draw.fill")
+                                    .foregroundColor(.nearTextSecondary)
+                                VStack(alignment: .leading) {
+                                    Text("拖拽摇晃鼠标唤出百宝托盘")
+                                        .font(.system(size: 14, weight: .medium))
+                                    Text("按住文件拖拽时快速左右摇晃鼠标，直接在光标旁展开中转托盘（仿 Dropover 体验）")
                                         .font(.system(size: 11))
                                         .foregroundColor(.nearTextSecondary)
                                 }

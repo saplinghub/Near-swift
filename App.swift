@@ -52,6 +52,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             PetManager.shared.showPet()
         }
 
+        // 启动拖拽摇晃鼠标召唤百宝托盘检测
+        MouseShakeDetector.shared.start(storageManager: storageManager)
+
         // 调试：带 --open-notes 启动时直接打开便签窗口（自动化验证用）
         if NoteFeature.isEnabled, CommandLine.arguments.contains("--open-notes") {
             NotesWindowController.shared.show()

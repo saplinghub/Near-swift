@@ -17,6 +17,8 @@ class StorageManager: ObservableObject {
     /// 倒计时到点时是否弹全屏提醒（盖住所有屏幕，按 Esc 退出），默认开
     @Published var isDueScreenEnabled: Bool = true
     @Published var countdownSortMode: SortMode = .manual
+    /// 拖拽文件时摇晃鼠标是否呼出百宝托盘（仿 Dropover 体验），默认开
+    @Published var isShakeToSummonShelfEnabled: Bool = true
 
     private let countdownsKey = "countdowns"
     private let aiStorageKey = "aiStorage"
@@ -33,6 +35,7 @@ class StorageManager: ObservableObject {
     private let isPetEnabledKey = "isPetEnabled"
     private let countdownSortModeKey = "countdownSortMode"
     private let isDueScreenEnabledKey = "isDueScreenEnabled"
+    private let isShakeToSummonShelfKey = "isShakeToSummonShelfEnabled"
 
     init() {
         loadAll()
@@ -42,6 +45,12 @@ class StorageManager: ObservableObject {
         loadCountdowns()
         loadAIStorage()
         loadQWeatherKey()
+        
+        if UserDefaults.standard.object(forKey: isShakeToSummonShelfKey) != nil {
+            isShakeToSummonShelfEnabled = UserDefaults.standard.bool(forKey: isShakeToSummonShelfKey)
+        } else {
+            isShakeToSummonShelfEnabled = true
+        }
     }
 
     private func loadCountdowns() {
@@ -190,6 +199,11 @@ class StorageManager: ObservableObject {
     func saveDueScreenEnabled(_ enabled: Bool) {
         self.isDueScreenEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: isDueScreenEnabledKey)
+    }
+    
+    func saveShakeToSummonShelfEnabled(_ enabled: Bool) {
+        self.isShakeToSummonShelfEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: isShakeToSummonShelfKey)
     }
     
     func saveSortMode(_ mode: SortMode) {

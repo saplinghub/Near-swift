@@ -31,6 +31,7 @@ struct SettingsView: View {
     @State private var isHealthReminderEnabled: Bool = true
     @State private var isWindmillEnabled: Bool = true
     @State private var isDueScreenEnabled: Bool = true
+    @State private var isShakeToSummonShelfEnabled: Bool = true
     @State private var isPetEnabled: Bool = true
     @State private var isAccessibilityGranted: Bool = false
     
@@ -81,6 +82,7 @@ struct SettingsView: View {
                         SettingsGeneralSection(
                             isWindmillEnabled: $isWindmillEnabled,
                             isDueScreenEnabled: $isDueScreenEnabled,
+                            isShakeToSummonShelfEnabled: $isShakeToSummonShelfEnabled,
                             isAccessibilityGranted: $isAccessibilityGranted,
                             pendingDestructiveAction: $pendingDestructiveAction,
                             isDebugMode: $isDebugMode,
@@ -256,6 +258,7 @@ struct SettingsView: View {
             self.isPetEnabled = storageManager.isPetEnabled
             self.isWindmillEnabled = storageManager.isWindmillEnabled
             self.isDueScreenEnabled = storageManager.isDueScreenEnabled
+            self.isShakeToSummonShelfEnabled = storageManager.isShakeToSummonShelfEnabled
             self.selectedPetID = PetManager.shared.model.petSkinID
             self.availablePets = PetLibrary.listAvailablePets()
             self.checkAccessibilityStatus()
@@ -275,6 +278,7 @@ struct SettingsView: View {
     private func saveGeneralSettings() {
         storageManager.saveGeneralSettings(isWindmillEnabled: isWindmillEnabled)
         storageManager.saveDueScreenEnabled(isDueScreenEnabled)
+        storageManager.saveShakeToSummonShelfEnabled(isShakeToSummonShelfEnabled)
         StatusBarManager.shared?.updateWindmillState()
         showSaveFeedback(message: "设置已保存")
     }
