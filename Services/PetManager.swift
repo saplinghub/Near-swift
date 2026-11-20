@@ -17,7 +17,8 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
     private var messageTimer: Timer?
     private var monitor: SystemMonitor?
     private var intentMonitor: UserIntentMonitor?
-    private var isDragging: Bool = false
+    private var dragEndGlobalMonitor: Any?
+    private var dragEndLocalMonitor: Any?
     
     // 鼠标全局注视监听 (V2 契约)
     private var mouseMonitor: Any?
@@ -152,26 +153,6 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
                 }
             }
             .store(in: &powerCancellables)
-            
-        // 【关键修复】建立 0.5s 的低频自检，确保 isAnimating 状态最终一致性
-        Timer.publish(every: 0.5, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                guard let self = self else { return }
-                
-                // 物理兜底：如果 self.isDragging 为 true 但鼠标实际并未按下（AppKit 漏掉了 mouseUp）
-                // 则强制修正 isDragging 状态
-                if self.isDragging && NSEvent.pressedMouseButtons == 0 {
-                    self.isDragging = false
-                    self.model.isDragging = false
-                }
-
-                if self.model.isDragging != self.isDragging {
-                    self.model.isDragging = self.isDragging
-                }
-                self.refreshAnimationState(reason: "dragFallbackTimer")
-            }
-            .store(in: &powerCancellables)
     }
     
     private func enterIdleMode() {
@@ -193,6 +174,14 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         walkTimer = nil
         messageTimer?.invalidate()
         messageTimer = nil
+        if let monitor = dragEndGlobalMonitor {
+            NSEvent.removeMonitor(monitor)
+            dragEndGlobalMonitor = nil
+        }
+        if let monitor = dragEndLocalMonitor {
+            NSEvent.removeMonitor(monitor)
+            dragEndLocalMonitor = nil
+        }
     }
     
     private func handleIdleExit() {
@@ -434,21 +423,49 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         }
 
         // 只有鼠标真正按下拖动时，才进入拖拽逻辑
-        guard NSEvent.pressedMouseButtons != 0 else { return }
+        guard NSEvent.pressedMouseButtons != 0 else {
+            if model.isDragging {
+                finishDragging()
+            }
+            return
+        }
 
-        // 拖拽中激活动画
-        self.isDragging = true
-        model.isDragging = true
-        director?.interrupt(.dragging, reason: "draggingStarted")
-        refreshAnimationState(reason: "draggingStarted")
+        // 拖拽中激活动画与事件驱动的抬起监听
+        if !model.isDragging {
+            model.isDragging = true
+            director?.interrupt(.dragging, reason: "draggingStarted")
+            refreshAnimationState(reason: "draggingStarted")
+
+            if dragEndGlobalMonitor == nil {
+                dragEndGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
+                    self?.finishDragging()
+                }
+            }
+            if dragEndLocalMonitor == nil {
+                dragEndLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
+                    self?.finishDragging()
+                    return event
+                }
+            }
+        }
 
         // 由于使用了 addChildWindow，位移同步由系统处理
         handleDocking(isDragging: true)
     }
     
     func finishDragging() {
-        self.isDragging = false
+        guard model.isDragging else { return }
         model.isDragging = false
+
+        if let monitor = dragEndGlobalMonitor {
+            NSEvent.removeMonitor(monitor)
+            dragEndGlobalMonitor = nil
+        }
+        if let monitor = dragEndLocalMonitor {
+            NSEvent.removeMonitor(monitor)
+            dragEndLocalMonitor = nil
+        }
+
         director?.reconcile(reason: "draggingFinished")
         refreshAnimationState(reason: "draggingFinished")
 
