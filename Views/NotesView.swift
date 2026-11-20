@@ -247,6 +247,28 @@ struct NotesView: View {
                 
                 if let id = draft.id {
                     let isFloat = store.notes.first(where: { $0.id == id })?.isFloating ?? false
+                    let isPegged = store.notes.first(where: { $0.id == id })?.isPegged ?? false
+                    
+                    // 挂到顶栏晾衣绳
+                    Button(action: {
+                        store.togglePeg(id)
+                        ClotheslineManager.shared.refreshAndPeek()
+                    }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: isPegged ? "arrow.up.to.line.compact" : "hanger")
+                            Text(isPegged ? "已挂在顶栏" : "挂在晾衣绳")
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(isPegged ? .orange : .nearTextSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.white.opacity(0.8))
+                        .cornerRadius(5)
+                    }
+                    .buttonStyle(.plain)
+                    .help(isPegged ? "已挂在顶栏晾衣绳（点击取下）" : "挂到屏幕顶栏晾衣绳 (⌥L)")
+
+                    // 浮在桌面
                     Button(action: {
                         if isFloat {
                             NoteFloatManager.shared.close(noteID: id)
@@ -297,19 +319,22 @@ struct NotesView: View {
             // 标题
             TextField("标题（留空就用正文第一行）", text: $draft.title)
                 .textFieldStyle(.plain)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(paper.ink(false))
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
                 .onChange(of: draft.title) { _ in commit() }
 
-            // 正文（TextEditor 在 macOS 12 上自带白底，靠 mask 让它融进纸色）
-            TextEditor(text: $draft.body)
-                .font(.system(size: 13))
-                .colorMultiply(paper.ink(false))
-                .background(Color.clear)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .onChange(of: draft.body) { _ in commit() }
+            // 正文：使用定制的原生无底色、高对比度 NoteEditorView（彻底根除 TextEditor 黑框）
+            NoteEditorView(
+                text: $draft.body,
+                paper: paper,
+                isDark: false,
+                placeholder: "输入便签正文…\n输入 - [ ] 即可开启待办清单"
+            )
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .onChange(of: draft.body) { _ in commit() }
 
             Divider()
 
@@ -358,9 +383,11 @@ struct NotesView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(note.displayTitle)
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(paper.ink(false))
                             Text(note.body)
                                 .font(.system(size: 13))
+                                .foregroundColor(paper.ink(false).opacity(0.85))
                                 .textSelection(.enabled)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
