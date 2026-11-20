@@ -1,5 +1,142 @@
 import SwiftUI
 import AppKit
+import ImageIO
+
+// MARK: - 高性能轻量多媒体缓存器（彻底消灭 60fps 每一帧重复读盘和解码大图导致的严重掉帧）
+final class ClotheslineMediaCache {
+    static let shared = ClotheslineMediaCache()
+    
+    private let thumbnailCache = NSCache<NSURL, NSImage>()
+    private let iconCache = NSCache<NSString, NSImage>()
+    private let fileExistsCache = NSCache<NSString, NSNumber>()
+
+    private init() {
+        thumbnailCache.countLimit = 64
+        iconCache.countLimit = 128
+        fileExistsCache.countLimit = 256
+    }
+
+    /// 极速检查文件是否存在（短期内存缓存，避免 60fps 重复磁盘 stat 系统调用）
+    func checkFileExists(at path: String) -> Bool {
+        if let cached = fileExistsCache.object(forKey: path as NSString) {
+            return cached.boolValue
+        }
+        let exists = FileManager.default.fileExists(atPath: path)
+        fileExistsCache.setObject(NSNumber(value: exists), forKey: path as NSString)
+        return exists
+    }
+
+    /// 清理特定路径的存在性缓存（文件删除或重置时）
+    func invalidateFileExists(at path: String) {
+        fileExistsCache.removeObject(forKey: path as NSString)
+    }
+
+    /// 极速获取文件系统图标（带内存缓存，避免 60fps 重复查询 LaunchServices）
+    func icon(forPath path: String) -> NSImage {
+        let key = path as NSString
+        if let cached = iconCache.object(forKey: key) {
+            return cached
+        }
+        let icon = NSWorkspace.shared.icon(forFile: path)
+        iconCache.setObject(icon, forKey: key)
+        return icon
+    }
+
+    /// 同步获取已缓存的缩略图（若命中缓存，开销为 0 微秒）
+    func cachedThumbnail(for url: URL) -> NSImage? {
+        thumbnailCache.object(forKey: url as NSURL)
+    }
+
+    /// 异步获取/生成图片缩略图（使用 Apple ImageIO 硬件级快速下采样，绝不把原图全尺寸解码到内存中）
+    func fetchThumbnail(for url: URL, targetSize: CGFloat = 240, completion: @escaping (NSImage?) -> Void) {
+        if let cached = thumbnailCache.object(forKey: url as NSURL) {
+            completion(cached)
+            return
+        }
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            let image = self.downsampleImage(at: url, maxPixelSize: targetSize)
+            if let img = image {
+                self.thumbnailCache.setObject(img, forKey: url as NSURL)
+            }
+            DispatchQueue.main.async {
+                completion(image)
+            }
+        }
+    }
+
+    /// 核心黑科技：ImageIO 目标尺寸下采样（直接生成 240px 缩略图，避免消耗数十兆原图内存和昂贵解码）
+    private func downsampleImage(at url: URL, maxPixelSize: CGFloat) -> NSImage? {
+        let imageSourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let imageSource = CGImageSourceCreateWithURL(url as CFURL, imageSourceOptions) else {
+            return nil
+        }
+
+        let downsampleOptions = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ] as [CFString: Any] as CFDictionary
+
+        guard let downsampledImage = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, downsampleOptions) else {
+            return nil
+        }
+
+        return NSImage(cgImage: downsampledImage, size: NSSize(width: downsampledImage.width, height: downsampledImage.height))
+    }
+}
+
+/// 专为 60 FPS 物理摆动优化的极速异步图片缩略图组件
+struct ClotheslineThumbnailView: View {
+    let url: URL
+    @State private var thumbnail: NSImage?
+    @State private var hasLoaded = false
+
+    var body: some View {
+        Group {
+            if let img = thumbnail {
+                Image(nsImage: img)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 110, height: 48)
+                    .clipped()
+                    .cornerRadius(6)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color.primary.opacity(0.12), lineWidth: 0.5)
+                    )
+            } else {
+                // 异步加载中的平滑占位骨架
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.primary.opacity(0.06))
+                        .frame(width: 110, height: 48)
+                    Image(systemName: "photo")
+                        .font(.system(size: 16))
+                        .foregroundColor(.secondary.opacity(0.6))
+                }
+            }
+        }
+        .onAppear {
+            loadIfNeeded()
+        }
+    }
+
+    private func loadIfNeeded() {
+        if let cached = ClotheslineMediaCache.shared.cachedThumbnail(for: url) {
+            self.thumbnail = cached
+            self.hasLoaded = true
+            return
+        }
+        guard !hasLoaded else { return }
+        hasLoaded = true
+        ClotheslineMediaCache.shared.fetchThumbnail(for: url) { img in
+            self.thumbnail = img
+        }
+    }
+}
 
 /// 晾衣绳整体视图：物理绳索、和风木夹子、自适应摆动卡片
 struct ClotheslineView: View {
@@ -193,7 +330,7 @@ private struct ClotheslineCardView: View {
     private func dropItemCard(_ drop: DropStationItem) -> some View {
         let isMissing: Bool = {
             guard let url = drop.fileURL else { return false }
-            return !FileManager.default.fileExists(atPath: url.path)
+            return !ClotheslineMediaCache.shared.checkFileExists(at: url.path)
         }()
 
         if isMissing {
@@ -230,8 +367,8 @@ private struct ClotheslineCardView: View {
             )
         }
 
-        // 1. 图片类型：展示精美缩略图！
-        if drop.isImage, let url = drop.fileURL, let nsImage = NSImage(contentsOf: url) {
+        // 1. 图片类型：使用异步下采样缓存视图展示缩略图，杜绝任何卡顿！
+        if drop.isImage, let url = drop.fileURL {
             return AnyView(
                 VStack(spacing: 4) {
                     HStack {
@@ -241,16 +378,7 @@ private struct ClotheslineCardView: View {
                         Spacer()
                     }
                     
-                    Image(nsImage: nsImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 110, height: 48)
-                        .clipped()
-                        .cornerRadius(6)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .stroke(Color.primary.opacity(0.1), lineWidth: 0.5)
-                        )
+                    ClotheslineThumbnailView(url: url)
                     
                     Text(drop.title)
                         .font(.system(size: 9, weight: .medium))
@@ -267,7 +395,7 @@ private struct ClotheslineCardView: View {
             )
         }
 
-        // 2. 纯文本类型：展示真实文本内容！
+        // 2. 纯文本类型：展示真实文本内容
         if let text = drop.textContent, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return AnyView(
                 VStack(alignment: .leading, spacing: 3) {
@@ -301,7 +429,7 @@ private struct ClotheslineCardView: View {
             )
         }
 
-        // 3. 普通文件类型：展示应用大图标与名称
+        // 3. 普通文件类型：使用带缓存的系统图标
         return AnyView(
             VStack(spacing: 3) {
                 HStack {
@@ -312,7 +440,7 @@ private struct ClotheslineCardView: View {
                 }
 
                 if let url = drop.fileURL {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                    Image(nsImage: ClotheslineMediaCache.shared.icon(forPath: url.path))
                         .resizable()
                         .frame(width: 32, height: 32)
                 } else {
@@ -339,7 +467,8 @@ private struct ClotheslineCardView: View {
     // MARK: - 剪贴板收藏项卡片
     private func clipboardCard(_ clip: ClipboardHistoryItem) -> some View {
         // 图片类型
-        if clip.type == .image, let path = clip.imageCachePath, let nsImage = NSImage(contentsOfFile: path) {
+        if clip.type == .image, let path = clip.imageCachePath {
+            let fileURL = URL(fileURLWithPath: path)
             return AnyView(
                 VStack(spacing: 4) {
                     HStack {
@@ -349,12 +478,7 @@ private struct ClotheslineCardView: View {
                         Spacer()
                     }
                     
-                    Image(nsImage: nsImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 110, height: 48)
-                        .clipped()
-                        .cornerRadius(6)
+                    ClotheslineThumbnailView(url: fileURL)
                     
                     Text(clip.previewTitle)
                         .font(.system(size: 9, weight: .medium))
