@@ -19,7 +19,7 @@ let package = Package(
             name: "NearCountdown",
             dependencies: [],
             path: ".",
-            exclude: ["build-dmg.sh", "build-dmg-new.sh", "dist", "README.md", "docs", "Info.plist", "LICENSE", "Resources/doc", "Resources/AppIcon.icns"],
+            exclude: ["build-dmg.sh", "build-dmg-new.sh", "dist", "README.md", "docs", "Info.plist", "LICENSE", "Resources/AppIcon.icns", "other"],
             sources: [
                 "App.swift",
                 "Models",

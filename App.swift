@@ -35,6 +35,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             systemMonitor: systemMonitor
         )
 
+        // 开发者极速调试与离屏自检
+        _ = DevPreview.checkCommandLineArgs(
+            storageManager: storageManager,
+            countdownManager: countdownManager,
+            aiService: aiService,
+            systemMonitor: systemMonitor
+        )
+
         // 启动桌宠
         Logger.shared.log("Enabling/Disabling pet based on settings...")
         PetManager.shared.loadStoredSkin()

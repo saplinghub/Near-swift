@@ -306,6 +306,11 @@ class CountdownManager: ObservableObject {
     }
 
     func moveCountdown(sourceId: UUID, destinationId: UUID) {
+        // 拖动排序属于用户手动干预，强制切回 manual 模式，避免被时间排序冲掉
+        if storageManager.countdownSortMode != .manual {
+            storageManager.countdownSortMode = .manual
+        }
+
         // Find indices
         guard let sourceIndex = countdowns.firstIndex(where: { $0.id == sourceId }),
               let destinationIndex = countdowns.firstIndex(where: { $0.id == destinationId }) else {
@@ -324,6 +329,10 @@ class CountdownManager: ObservableObject {
     }
     
     func moveCountdownToEnd(sourceId: UUID) {
+         if storageManager.countdownSortMode != .manual {
+             storageManager.countdownSortMode = .manual
+         }
+
          guard let sourceIndex = countdowns.firstIndex(where: { $0.id == sourceId }) else { return }
          
          let item = countdowns.remove(at: sourceIndex)
@@ -332,7 +341,7 @@ class CountdownManager: ObservableObject {
          self.reindexCountdowns()
     }
     
-    private func reindexCountdowns() {
+    func reindexCountdowns() {
         for (index, countdown) in countdowns.enumerated() {
             var updated = countdown
             updated.order = index

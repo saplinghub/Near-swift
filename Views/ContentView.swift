@@ -17,6 +17,7 @@ struct ContentView: View {
     // Deletion states
     @State private var showingDeleteEventAlert = false
     @State private var eventToDelete: CountdownEvent? = nil
+    @State private var draggedCountdown: CountdownEvent? = nil
 
     var body: some View {
         ZStack {
@@ -289,11 +290,13 @@ struct ContentView: View {
                             eventToDelete = countdown
                             showingDeleteEventAlert = true
                         })
+                            .opacity(draggedCountdown?.id == countdown.id ? 0.35 : 1.0)
                             .onDrag {
+                                self.draggedCountdown = countdown
                                 let idString = countdown.uuidString
                                 return NSItemProvider(object: idString as NSString)
                             }
-                            .onDrop(of: [.text], delegate: DragDropDelegate(destination: countdown, countdownManager: countdownManager))
+                            .onDrop(of: [.plainText, .text], delegate: DragDropDelegate(destination: countdown, countdownManager: countdownManager, draggedEvent: $draggedCountdown))
                     }
                 }
                 
@@ -302,7 +305,7 @@ struct ContentView: View {
                     Color.clear
                         .frame(height: 50)
                         .contentShape(Rectangle())
-                        .onDrop(of: [.text], delegate: DragDropDelegate(destination: nil, countdownManager: countdownManager))
+                        .onDrop(of: [.plainText, .text], delegate: DragDropDelegate(destination: nil, countdownManager: countdownManager, draggedEvent: $draggedCountdown))
                 }
             }
             .padding(.horizontal, 16)
