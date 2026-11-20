@@ -1,15 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// 挂在晾衣绳上的项目（便签或暂存文件）
+/// 挂在晾衣绳上的项目（便签、中转站文件/图片、剪贴板置顶记录）
 enum ClotheslineItem: Identifiable, Equatable {
     case note(Note)
     case dropItem(DropStationItem)
+    case clipboard(ClipboardHistoryItem)
 
     var id: UUID {
         switch self {
         case .note(let n): return n.id
         case .dropItem(let d): return d.id
+        case .clipboard(let c): return c.id
         }
     }
 
@@ -74,16 +76,27 @@ final class ClotheslineManager: NSObject {
         }
     }
 
-    // MARK: - 挂载项目获取
+    // MARK: - 挂载项目获取（先分组、后排序，同类型紧密相连有序排列）
 
     var currentItems: [ClotheslineItem] {
         var items: [ClotheslineItem] = []
-        // 1. 获取所有标记为 isPegged 的活跃便签
-        let peggedNotes = NoteStore.shared.notes.filter { $0.isPegged && $0.isActive }
+        // 1. 便签组（严格优先，按最近修改时间降序）：所有 peg 在顶栏晾衣绳的活跃便签
+        let peggedNotes = NoteStore.shared.notes
+            .filter { $0.isPegged && $0.isActive }
+            .sorted { $0.modifiedAt > $1.modifiedAt }
         items.append(contentsOf: peggedNotes.map { ClotheslineItem.note($0) })
-        // 2. 获取临时中转站内的文件/文本项目
+
+        // 2. 临时中转站组（按暂存时间降序）：用户拖拽暂存的文件、图片或文本
         let dropItems = DropStationManager.shared.items
+            .sorted { $0.addedAt > $1.addedAt }
         items.append(contentsOf: dropItems.map { ClotheslineItem.dropItem($0) })
+
+        // 3. 剪贴板收藏组（按时间降序）：剪贴板中被用户星标置顶的项目
+        let pinnedClipboards = ClipboardManager.shared.history
+            .filter { $0.isPinned }
+            .sorted { $0.timestamp > $1.timestamp }
+        items.append(contentsOf: pinnedClipboards.map { ClotheslineItem.clipboard($0) })
+
         return Array(items.prefix(ClotheslineLayout.maxCards))
     }
 
@@ -218,6 +231,8 @@ final class ClotheslineManager: NSObject {
             NoteStore.shared.setPegged(false, for: n.id)
         case .dropItem(let d):
             DropStationManager.shared.removeItem(id: d.id)
+        case .clipboard(let c):
+            ClipboardManager.shared.togglePin(id: c.id)
         }
 
         // 给绳索施加一个向上的释放回弹脉冲

@@ -11,6 +11,7 @@ struct NotesView: View {
     @State private var scope: Scope = .active
     /// 正在编辑的草稿（选中项的可编辑副本）
     @State private var draft = NoteDraft.empty
+    @State private var commitDebounceTask: Task<Void, Never>? = nil
 
     enum Scope: String, CaseIterable, Identifiable {
         case active = "全部"
@@ -303,7 +304,7 @@ struct NotesView: View {
                     .help(isFloat ? "收起桌面独立便利贴" : "在桌面上作为独立便利贴展开")
                 }
 
-                // 纸色圆点
+                // 纸色切换圆点
                 HStack(spacing: 5) {
                     ForEach(0..<Note.colorCount, id: \.self) { index in
                         let p = NotePaper.of(color: index)
@@ -316,8 +317,9 @@ struct NotesView: View {
                                     lineWidth: 1.5)
                             )
                             .onTapGesture {
+                                commitImmediately()
                                 draft.color = index
-                                commit()
+                                commitImmediately()
                             }
                             .help(p.name)
                     }
@@ -335,18 +337,19 @@ struct NotesView: View {
                 .foregroundColor(paper.ink(false))
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
-                .onChange(of: draft.title) { _ in commit() }
+                .onChange(of: draft.title) { _ in queueCommit() }
 
             // 正文：使用定制的原生无底色、高对比度 NoteEditorView（彻底根除 TextEditor 黑框）
             NoteEditorView(
                 text: $draft.body,
                 paper: paper,
                 isDark: false,
-                placeholder: "输入便签正文…\n输入 - [ ] 即可开启待办清单"
+                placeholder: "输入便签正文…\n支持 Markdown 快捷键 (⌘B 粗体 / ⌘I 斜体 / ⌘T 待办清单)"
             )
+            .background(paper.paper(false))
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .onChange(of: draft.body) { _ in commit() }
+            .onChange(of: draft.body) { _ in queueCommit() }
 
             Divider()
 
@@ -354,6 +357,11 @@ struct NotesView: View {
                 Text(modifiedHint)
                     .font(.system(size: 10))
                     .foregroundColor(.nearTextSecondary)
+                Spacer()
+                // Markdown 快捷提示徽章
+                Text("⌘B 粗体  ⌘I 斜体  ⌘U 删除线  ⌘T 待办")
+                    .font(.system(size: 9))
+                    .foregroundColor(paper.ink(false).opacity(0.45))
                 Spacer()
                 Text("\(draft.body.count) 字")
                     .font(.system(size: 10, design: .monospaced))
@@ -428,6 +436,16 @@ struct NotesView: View {
         
         // 1. 检查当前选中的便签是否依然在当前的分区列表 (list) 中
         if let matchingNote = list.first(where: { $0.id == currentID }) {
+            // 关键体验防抖防刷：若 matchingNote 的标题与正文和当前草稿一致（说明是本窗口键入的），
+            // 绝不重写 draft，杜绝重写 textStorage 导致的退格删除与划选打断问题！
+            if matchingNote.id == draft.id && matchingNote.body == draft.body && matchingNote.title == draft.title {
+                if matchingNote.color != draft.color || matchingNote.isPinned != draft.isPinned {
+                    draft.color = matchingNote.color
+                    draft.isPinned = matchingNote.isPinned
+                }
+                return
+            }
+
             // 如果便签在外部（如浮窗中）被修改，同步外部最新纸色或内容
             if matchingNote.modifiedAt > draft.modifiedAt {
                 draft = NoteDraft(matchingNote)
@@ -463,16 +481,36 @@ struct NotesView: View {
     }
 
     private func select(_ note: Note) {
+        commitImmediately()
         selectedID = note.id
         draft = NoteDraft(note)
     }
 
     /// 新建一条：复用的空便签也走同一套
     private func createNote() {
+        commitImmediately()
         let note = store.create()
         scope = .active
         keyword = ""
         select(note)
+    }
+
+    /// 防抖提交（300ms 缓冲，确保连续删除或高速键入时零卡顿）
+    private func queueCommit() {
+        commitDebounceTask?.cancel()
+        commitDebounceTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if !Task.isCancelled {
+                commit()
+            }
+        }
+    }
+
+    /// 立即落盘提交（切换便签或修改纸色时调用）
+    private func commitImmediately() {
+        commitDebounceTask?.cancel()
+        commitDebounceTask = nil
+        commit()
     }
 
     /// 把草稿写回仓库（正文太长就不接受这次输入）
@@ -485,7 +523,7 @@ struct NotesView: View {
             body: draft.body,
             color: draft.color,
             createdAt: draft.createdAt,
-            modifiedAt: draft.modifiedAt,
+            modifiedAt: Date(),
             isArchived: draft.isArchived,
             isPinned: draft.isPinned,
             order: draft.order

@@ -86,26 +86,25 @@ enum ClotheslineLayout {
         ]
 
         var leftCursor = sideInset
-        var rightCursor = width - sideInset - cardWidth
+        let rightStart = width - half + 20
+        var rightCursor = rightStart
         let clampedCount = min(cardCount, maxCards)
 
-        for index in 0..<clampedCount {
-            if index.isMultiple(of: 2) {
-                // 挂左侧
-                if leftCursor + cardWidth <= half {
-                    let sag = drop(x: leftCursor + cardWidth / 2, from: 0, to: half)
-                    let rect = CGRect(x: leftCursor, y: ropeTop + sag + hangDrop, width: cardWidth, height: cardHeight)
-                    plan.cards.append(rect)
-                    leftCursor += cardWidth + spacing
-                }
-            } else {
-                // 挂右侧
-                if rightCursor >= width - half {
-                    let sag = drop(x: rightCursor + cardWidth / 2, from: width - half, to: width)
-                    let rect = CGRect(x: rightCursor, y: ropeTop + sag + hangDrop, width: cardWidth, height: cardHeight)
-                    plan.cards.append(rect)
-                    rightCursor -= cardWidth + spacing
-                }
+        // 连续有序排布：优先顺次排满左段绳索（从左至右），超出部分顺次排入右段绳索（从左至右）
+        // 彻底根除奇偶分散左右两端导致同类项目（便签/文件）被割裂分离的问题！
+        for _ in 0..<clampedCount {
+            if leftCursor + cardWidth <= half - 10 {
+                // 连续挂入左侧绳索
+                let sag = drop(x: leftCursor + cardWidth / 2, from: 0, to: half)
+                let rect = CGRect(x: leftCursor, y: ropeTop + sag + hangDrop, width: cardWidth, height: cardHeight)
+                plan.cards.append(rect)
+                leftCursor += cardWidth + spacing
+            } else if rightCursor + cardWidth <= width - sideInset {
+                // 左侧挂满后，连续挂入右侧绳索
+                let sag = drop(x: rightCursor + cardWidth / 2, from: width - half, to: width)
+                let rect = CGRect(x: rightCursor, y: ropeTop + sag + hangDrop, width: cardWidth, height: cardHeight)
+                plan.cards.append(rect)
+                rightCursor += cardWidth + spacing
             }
         }
 

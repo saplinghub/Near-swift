@@ -1,17 +1,28 @@
 import SwiftUI
 import AppKit
 
-/// 专为便签设计的原生高效编辑器（彻底解决对比度弱、文字看不清、背景白底与打字偏色的问题）
+/// 专为便签设计的原生高效编辑器（彻底解决背景黑墨看不清字、打字偏色、选词删除受阻等体验问题）
 /// 特性：
-/// 1. 深度适配纯正纸色与高对比墨色（typingAttributes 严格锁定，文字绝对清晰，光标与强调色一致）
-/// 2. 待办回车自动续行（打完 `- [ ] ` 回车自动产生下一行待办；空待办行回车自动退出）
-/// 3. 单击待办方框直接勾选/取消勾选（支持 `- [ ] ` 与 `- [x] `，以及 `☐` 与 `☑`）
-/// 4. 快捷键 `⌘T` 快速为当前行添加/切换待办方框
+/// 1. 深度适配纯正纸色：ScrollView、ClipView 与 TextView 严格锁定和纸底色与高对比墨色（对比度 12:1+），永不产生黑色背景，字字清晰！
+/// 2. 完善的 Markdown 快捷键支持：
+///    - ⌘B: 粗体 (**文本**)
+///    - ⌘I: 斜体 (*文本*)
+///    - ⌘U: 删除线 (~~文本~~)
+///    - ⌘K: 链接 ([文本](url))
+///    - ⌘T: 快速切换当前行待办清单 (- [ ] / - [x])
+/// 3. 原生流畅的选择与删除体验：
+///    - 严格仅在单次点击待办方框 ([ ] 或 ☐) 本身时切换状态；
+///    - 双击选词、三击选行、鼠标拖选文本、退格删除完全走 AppKit 原生 TextEdit 顺滑管线，绝无卡顿与拦截！
+/// 4. 智能列表自动续行与退出：
+///    - 待办列表 (- [ ] / - [x]) 回车自动续行，空待办行回车自动退出；
+///    - 无序列表 (- 或 *) 回车自动续行，空行回车自动退出；
+///    - 有序列表 (1. 2.) 回车自动序号递增，空行回车自动退出；
+/// 5. 原生撤销重做 (⌘Z / ⇧⌘Z) 完全保持。
 struct NoteEditorView: NSViewRepresentable {
     @Binding var text: String
     var paper: NotePaper
     var isDark: Bool
-    var placeholder: String = "随手记备忘…\n输入 - [ ] 或按 ⌘T 开启待办清单"
+    var placeholder: String = "随手记备忘…\n支持 Markdown 快捷键 (⌘B 粗体 / ⌘I 斜体 / ⌘T 待办清单)"
     var onCommit: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
@@ -20,7 +31,13 @@ struct NoteEditorView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
-        scrollView.drawsBackground = false
+        let paperBg = paper.nsPaper(isDark)
+        
+        // 彻底杜绝任何黑墨背景：显式指定 ScrollView 与 ClipView 的背景色为当前便签纸色
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = paperBg
+        scrollView.contentView.drawsBackground = true
+        scrollView.contentView.backgroundColor = paperBg
         scrollView.borderType = .noBorder
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
@@ -34,7 +51,9 @@ struct NoteEditorView: NSViewRepresentable {
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         
-        textView.drawsBackground = false
+        // TextView 本身显式绘制纸色背景
+        textView.drawsBackground = true
+        textView.backgroundColor = paperBg
         textView.isRichText = false
         textView.allowsUndo = true
         
@@ -67,7 +86,14 @@ struct NoteEditorView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
+        let paperBg = paper.nsPaper(isDark)
+        
+        // 实时同步纸色背景，换纸色时瞬间变色，永无暗底
+        nsView.backgroundColor = paperBg
+        nsView.contentView.backgroundColor = paperBg
+
         guard let textView = nsView.documentView as? NoteTextViewImpl else { return }
+        textView.backgroundColor = paperBg
         
         let font = NSFont.systemFont(ofSize: 13, weight: .regular)
         let ink = paper.nsInk(isDark)
@@ -76,20 +102,18 @@ struct NoteEditorView: NSViewRepresentable {
             .foregroundColor: ink
         ]
         
-        // 纸色与墨色输入属性同步
         textView.font = font
         textView.textColor = ink
         textView.typingAttributes = typingAttrs
         textView.insertionPointColor = paper.nsStrip(isDark)
         textView.placeholderColor = ink.withAlphaComponent(0.42)
         
-        // 关键防吞字防护：若输入法正在组合输入（拼音/日文等 markedText），绝不重写文本或打断 markedText！
+        // 关键防吞字防护：若输入法正在组合输入（拼音/日文等 markedText），绝不重载文本
         if textView.hasMarkedText() {
             return
         }
 
         // 仅当外部传入的文本确实不同于当前 textView.string 时才同步
-        // 彻底根除由于打字回调触发的 re-render 反复刷写 textStorage 导致的打字吞字问题！
         if textView.string != text {
             let selectedRanges = textView.selectedRanges
             textView.string = text
@@ -118,7 +142,7 @@ struct NoteEditorView: NSViewRepresentable {
     }
 }
 
-/// 定制 NSTextView：处理待办点击切换、回车续行、快捷键与占位提示
+/// 定制 NSTextView：处理 Markdown 快捷键、精准待办点击、回车智能续行与占位提示
 class NoteTextViewImpl: NSTextView {
     var placeholderText: String = ""
     var placeholderColor: NSColor = NSColor.secondaryLabelColor
@@ -137,16 +161,48 @@ class NoteTextViewImpl: NSTextView {
         }
     }
 
-    // MARK: - 快捷键拦截 (⌘T 插入/切换待办)
+    // MARK: - Markdown 快捷键与待办拦截
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers?.lowercased() == "t" {
+        guard event.modifierFlags.contains(.command) else {
+            return super.performKeyEquivalent(with: event)
+        }
+        
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        
+        // ⌘T 插入/切换待办清单
+        if key == "t" {
             toggleTodoAtCurrentLine()
             return true
         }
+        
+        // ⌘B 粗体 (**文字**)
+        if key == "b" {
+            wrapSelectionWithMarkdown(prefix: "**", suffix: "**")
+            return true
+        }
+        
+        // ⌘I 斜体 (*文字*)
+        if key == "i" {
+            wrapSelectionWithMarkdown(prefix: "*", suffix: "*")
+            return true
+        }
+        
+        // ⌘U 删除线 (~~文字~~)
+        if key == "u" {
+            wrapSelectionWithMarkdown(prefix: "~~", suffix: "~~")
+            return true
+        }
+        
+        // ⌘K 超链接 ([文字](url))
+        if key == "k" {
+            wrapSelectionWithLink()
+            return true
+        }
+        
         return super.performKeyEquivalent(with: event)
     }
 
-    // MARK: - 回车自动续行待办
+    // MARK: - 回车智能续行（待办 / 无序列表 / 有序列表）
     override func insertNewline(_ sender: Any?) {
         guard let textStorage = self.textStorage else {
             super.insertNewline(sender)
@@ -158,14 +214,12 @@ class NoteTextViewImpl: NSTextView {
         let lineRange = currentString.lineRange(for: NSRange(location: selectedRange.location, length: 0))
         let currentLine = currentString.substring(with: lineRange)
 
-        // 判定待办前缀
-        let markdownPrefixes = ["- [ ] ", "- [x] ", "- [X] "]
-        let unicodePrefixes = ["☐ ", "☑ "]
-
-        for prefix in markdownPrefixes {
+        // 1. Markdown 待办续行 (- [ ] / - [x])
+        let markdownTodoPrefixes = ["- [ ] ", "- [x] ", "- [X] "]
+        for prefix in markdownTodoPrefixes {
             if currentLine.hasPrefix(prefix) {
                 let trimmed = currentLine.trimmingCharacters(in: .whitespacesAndNewlines)
-                // 若该行只有一个空的前缀，回车则取消该前缀（退出待办模式）
+                // 空待办行回车：清除前缀退出待办模式
                 if trimmed == prefix.trimmingCharacters(in: .whitespaces) {
                     let replaceRange = NSRange(location: lineRange.location, length: min(prefix.count, currentLine.count))
                     if shouldChangeText(in: replaceRange, replacementString: "") {
@@ -175,7 +229,6 @@ class NoteTextViewImpl: NSTextView {
                     }
                     return
                 } else {
-                    // 自动续行下一条待办
                     super.insertNewline(sender)
                     insertText("- [ ] ", replacementRange: self.selectedRange)
                     return
@@ -183,6 +236,8 @@ class NoteTextViewImpl: NSTextView {
             }
         }
 
+        // 2. Unicode 方框待办续行 (☐ / ☑)
+        let unicodePrefixes = ["☐ ", "☑ "]
         for prefix in unicodePrefixes {
             if currentLine.hasPrefix(prefix) {
                 let trimmed = currentLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -202,11 +257,63 @@ class NoteTextViewImpl: NSTextView {
             }
         }
 
+        // 3. Markdown 无序列表续行 (- 或 *)
+        let bulletPrefixes = ["- ", "* "]
+        for prefix in bulletPrefixes {
+            if currentLine.hasPrefix(prefix) {
+                let trimmed = currentLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed == prefix.trimmingCharacters(in: .whitespaces) {
+                    let replaceRange = NSRange(location: lineRange.location, length: min(prefix.count, currentLine.count))
+                    if shouldChangeText(in: replaceRange, replacementString: "") {
+                        textStorage.replaceCharacters(in: replaceRange, with: "")
+                        didChangeText()
+                        setSelectedRange(NSRange(location: lineRange.location, length: 0))
+                    }
+                    return
+                } else {
+                    super.insertNewline(sender)
+                    insertText(prefix, replacementRange: self.selectedRange)
+                    return
+                }
+            }
+        }
+
+        // 4. Markdown 有序列表递增 (1. 2. 3.)
+        if let match = currentLine.range(of: #"^(\d+)\.\s"#, options: .regularExpression) {
+            let matchedPrefix = String(currentLine[match])
+            let numPart = matchedPrefix.dropLast(2)
+            if let num = Int(numPart) {
+                let trimmed = currentLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed == matchedPrefix.trimmingCharacters(in: .whitespaces) {
+                    let replaceRange = NSRange(location: lineRange.location, length: min(matchedPrefix.count, currentLine.count))
+                    if shouldChangeText(in: replaceRange, replacementString: "") {
+                        textStorage.replaceCharacters(in: replaceRange, with: "")
+                        didChangeText()
+                        setSelectedRange(NSRange(location: lineRange.location, length: 0))
+                    }
+                    return
+                } else {
+                    super.insertNewline(sender)
+                    insertText("\(num + 1). ", replacementRange: self.selectedRange)
+                    return
+                }
+            }
+        }
+
         super.insertNewline(sender)
     }
 
-    // MARK: - 单击待办方框直接勾选/取消勾选
+    // MARK: - 精准单击待办方框切换（双击、拖选、划拉正常放行原生管线）
     override func mouseDown(with event: NSEvent) {
+        // 关键体验：若非单次点击（如双击选词、三击选行）或用户按住 Shift 划选，绝不拦截！
+        guard event.clickCount == 1,
+              !event.modifierFlags.contains(.shift),
+              !event.modifierFlags.contains(.option),
+              !event.modifierFlags.contains(.command) else {
+            super.mouseDown(with: event)
+            return
+        }
+
         let point = convert(event.locationInWindow, from: nil)
         guard let layoutManager = self.layoutManager, let textContainer = self.textContainer else {
             super.mouseDown(with: event)
@@ -221,38 +328,26 @@ class NoteTextViewImpl: NSTextView {
             let offsetInLine = charIndex - lineRange.location
             let line = currentString.substring(with: lineRange)
 
-            // 1. Markdown 模式待办切换：点击前 5 个字符范围 [- [ ] 或 - [x]]
-            if offsetInLine <= 5 {
-                if line.hasPrefix("- [ ] ") {
+            // 1. Markdown 模式：必须严格点击在方框 [ ] 内部 (offset 在 2...4 之间)
+            if line.hasPrefix("- [ ] ") || line.hasPrefix("- [x] ") || line.hasPrefix("- [X] ") {
+                if offsetInLine >= 2 && offsetInLine <= 4 {
+                    let isChecked = line.hasPrefix("- [x] ") || line.hasPrefix("- [X] ")
+                    let newPrefix = isChecked ? "- [ ] " : "- [x] "
                     let targetRange = NSRange(location: lineRange.location, length: 6)
-                    if shouldChangeText(in: targetRange, replacementString: "- [x] ") {
-                        self.textStorage?.replaceCharacters(in: targetRange, with: "- [x] ")
-                        didChangeText()
-                        return
-                    }
-                } else if line.hasPrefix("- [x] ") || line.hasPrefix("- [X] ") {
-                    let targetRange = NSRange(location: lineRange.location, length: 6)
-                    if shouldChangeText(in: targetRange, replacementString: "- [ ] ") {
-                        self.textStorage?.replaceCharacters(in: targetRange, with: "- [ ] ")
+                    if shouldChangeText(in: targetRange, replacementString: newPrefix) {
+                        self.textStorage?.replaceCharacters(in: targetRange, with: newPrefix)
                         didChangeText()
                         return
                     }
                 }
-            }
-
-            // 2. Unicode 方框模式切换：点击前 2 个字符
-            if offsetInLine <= 2 {
-                if line.hasPrefix("☐ ") {
+            } else if line.hasPrefix("☐ ") || line.hasPrefix("☑ ") {
+                // 2. Unicode 方框模式：点击在方框字符上 (offset <= 1)
+                if offsetInLine <= 1 {
+                    let isChecked = line.hasPrefix("☑ ")
+                    let newPrefix = isChecked ? "☐ " : "☑ "
                     let targetRange = NSRange(location: lineRange.location, length: 2)
-                    if shouldChangeText(in: targetRange, replacementString: "☑ ") {
-                        self.textStorage?.replaceCharacters(in: targetRange, with: "☑ ")
-                        didChangeText()
-                        return
-                    }
-                } else if line.hasPrefix("☑ ") {
-                    let targetRange = NSRange(location: lineRange.location, length: 2)
-                    if shouldChangeText(in: targetRange, replacementString: "☐ ") {
-                        self.textStorage?.replaceCharacters(in: targetRange, with: "☐ ")
+                    if shouldChangeText(in: targetRange, replacementString: newPrefix) {
+                        self.textStorage?.replaceCharacters(in: targetRange, with: newPrefix)
                         didChangeText()
                         return
                     }
@@ -260,7 +355,69 @@ class NoteTextViewImpl: NSTextView {
             }
         }
 
+        // 其余全部交给系统处理拖拽划选、双击选词、光标安放
         super.mouseDown(with: event)
+    }
+
+    // MARK: - Markdown 快捷包裹助手
+
+    func wrapSelectionWithMarkdown(prefix: String, suffix: String) {
+        guard let textStorage = self.textStorage else { return }
+        let currentString = textStorage.string as NSString
+        let range = self.selectedRange
+
+        if range.length > 0 {
+            let selectedText = currentString.substring(with: range)
+            // 若选中文本已经被包裹，则剥离
+            if selectedText.hasPrefix(prefix) && selectedText.hasSuffix(suffix) && selectedText.count >= (prefix.count + suffix.count) {
+                let unwrapped = String(selectedText.dropFirst(prefix.count).dropLast(suffix.count))
+                if shouldChangeText(in: range, replacementString: unwrapped) {
+                    textStorage.replaceCharacters(in: range, with: unwrapped)
+                    didChangeText()
+                    setSelectedRange(NSRange(location: range.location, length: unwrapped.utf16.count))
+                }
+            } else {
+                let wrapped = prefix + selectedText + suffix
+                if shouldChangeText(in: range, replacementString: wrapped) {
+                    textStorage.replaceCharacters(in: range, with: wrapped)
+                    didChangeText()
+                    setSelectedRange(NSRange(location: range.location, length: wrapped.utf16.count))
+                }
+            }
+        } else {
+            // 没有选中文本：插入标记并将光标定位在中间
+            let insertStr = prefix + suffix
+            if shouldChangeText(in: range, replacementString: insertStr) {
+                textStorage.replaceCharacters(in: range, with: insertStr)
+                didChangeText()
+                setSelectedRange(NSRange(location: range.location + prefix.utf16.count, length: 0))
+            }
+        }
+    }
+
+    func wrapSelectionWithLink() {
+        guard let textStorage = self.textStorage else { return }
+        let currentString = textStorage.string as NSString
+        let range = self.selectedRange
+
+        if range.length > 0 {
+            let selectedText = currentString.substring(with: range)
+            let formatted = "[\(selectedText)](url)"
+            if shouldChangeText(in: range, replacementString: formatted) {
+                textStorage.replaceCharacters(in: range, with: formatted)
+                didChangeText()
+                // 选定 url 字符便于直接输入
+                let urlStart = range.location + selectedText.utf16.count + 3
+                setSelectedRange(NSRange(location: urlStart, length: 3))
+            }
+        } else {
+            let emptyLink = "[](url)"
+            if shouldChangeText(in: range, replacementString: emptyLink) {
+                textStorage.replaceCharacters(in: range, with: emptyLink)
+                didChangeText()
+                setSelectedRange(NSRange(location: range.location + 1, length: 0))
+            }
+        }
     }
 
     /// 切换当前行的待办状态（供 ⌘T 快捷键调用）
