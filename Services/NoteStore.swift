@@ -98,9 +98,9 @@ final class NoteStore: ObservableObject {
 
     /// 新建一条并返回它（已写进内存，落盘走合并）
     @discardableResult
-    func create(title: String = "", body: String = "", color: Int = 0) -> Note {
-        // 如果没有传入内容，且已有空白便签，就复用它
-        if title.isEmpty && body.isEmpty, let blank = notes.first(where: { $0.isBlank && $0.isActive }) {
+    func create(title: String = "", body: String = "", color: Int = 0, forceNew: Bool = false) -> Note {
+        // 如果没有传入内容，且非强制新建，且已有空白便签，就复用它
+        if !forceNew && title.isEmpty && body.isEmpty, let blank = notes.first(where: { $0.isBlank && $0.isActive }) {
             return blank
         }
         let note = Note(

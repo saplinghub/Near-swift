@@ -1,9 +1,9 @@
 import SwiftUI
 import AppKit
 
-/// 专为便签设计的原生高效编辑器（解决 SwiftUI TextEditor 在 macOS 下对比度弱、文字看不清、背景白底的顽疾）
+/// 专为便签设计的原生高效编辑器（彻底解决对比度弱、文字看不清、背景白底与打字偏色的问题）
 /// 特性：
-/// 1. 深度适配浅色/深色纸色与高对比墨色（文字绝对清晰，光标与强调色一致）
+/// 1. 深度适配纯正纸色与高对比墨色（typingAttributes 严格锁定，文字绝对清晰，光标与强调色一致）
 /// 2. 待办回车自动续行（打完 `- [ ] ` 回车自动产生下一行待办；空待办行回车自动退出）
 /// 3. 单击待办方框直接勾选/取消勾选（支持 `- [ ] ` 与 `- [x] `，以及 `☐` 与 `☑`）
 /// 4. 快捷键 `⌘T` 快速为当前行添加/切换待办方框
@@ -37,16 +37,29 @@ struct NoteEditorView: NSViewRepresentable {
         textView.drawsBackground = false
         textView.isRichText = false
         textView.allowsUndo = true
-        textView.font = NSFont.systemFont(ofSize: 13, weight: .regular)
-        textView.textColor = paper.nsInk(isDark)
+        
+        let font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        let ink = paper.nsInk(isDark)
+        let typingAttrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: ink
+        ]
+        
+        textView.font = font
+        textView.textColor = ink
+        textView.typingAttributes = typingAttrs
         textView.insertionPointColor = paper.nsStrip(isDark)
         textView.textContainerInset = NSSize(width: 10, height: 10)
         textView.textContainer?.lineFragmentPadding = 2
         textView.delegate = context.coordinator
 
         textView.string = text
+        if let storage = textView.textStorage, storage.length > 0 {
+            storage.setAttributes(typingAttrs, range: NSRange(location: 0, length: storage.length))
+        }
+        
         textView.placeholderText = placeholder
-        textView.placeholderColor = paper.nsInk(isDark).withAlphaComponent(0.38)
+        textView.placeholderColor = ink.withAlphaComponent(0.42)
         
         context.coordinator.textView = textView
         scrollView.documentView = textView
@@ -56,16 +69,29 @@ struct NoteEditorView: NSViewRepresentable {
     func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let textView = nsView.documentView as? NoteTextViewImpl else { return }
         
-        // 纸色与外观更新
-        textView.textColor = paper.nsInk(isDark)
-        textView.insertionPointColor = paper.nsStrip(isDark)
-        textView.placeholderColor = paper.nsInk(isDark).withAlphaComponent(0.38)
+        let font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        let ink = paper.nsInk(isDark)
+        let typingAttrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: ink
+        ]
         
-        // 文字同步（避免打字时反向覆盖导致光标跳动）
+        // 纸色与墨色属性强制同步
+        textView.font = font
+        textView.textColor = ink
+        textView.typingAttributes = typingAttrs
+        textView.insertionPointColor = paper.nsStrip(isDark)
+        textView.placeholderColor = ink.withAlphaComponent(0.42)
+        
+        // 文字同步与字符属性刷新
         if textView.string != text {
             let selectedRanges = textView.selectedRanges
             textView.string = text
             textView.selectedRanges = selectedRanges
+        }
+        
+        if let storage = textView.textStorage, storage.length > 0 {
+            storage.addAttributes(typingAttrs, range: NSRange(location: 0, length: storage.length))
         }
     }
 
@@ -122,7 +148,7 @@ class NoteTextViewImpl: NSTextView {
         }
 
         let currentString = textStorage.string as NSString
-        let selectedRange = self.selectedRange()
+        let selectedRange = self.selectedRange
         let lineRange = currentString.lineRange(for: NSRange(location: selectedRange.location, length: 0))
         let currentLine = currentString.substring(with: lineRange)
 
@@ -145,7 +171,7 @@ class NoteTextViewImpl: NSTextView {
                 } else {
                     // 自动续行下一条待办
                     super.insertNewline(sender)
-                    insertText("- [ ] ", replacementRange: selectedRange)
+                    insertText("- [ ] ", replacementRange: self.selectedRange)
                     return
                 }
             }
@@ -164,7 +190,7 @@ class NoteTextViewImpl: NSTextView {
                     return
                 } else {
                     super.insertNewline(sender)
-                    insertText("☐ ", replacementRange: selectedRange)
+                    insertText("☐ ", replacementRange: self.selectedRange)
                     return
                 }
             }
@@ -235,7 +261,7 @@ class NoteTextViewImpl: NSTextView {
     func toggleTodoAtCurrentLine() {
         guard let textStorage = self.textStorage else { return }
         let currentString = textStorage.string as NSString
-        let selectedRange = self.selectedRange()
+        let selectedRange = self.selectedRange
         let lineRange = currentString.lineRange(for: NSRange(location: selectedRange.location, length: 0))
         let line = currentString.substring(with: lineRange)
 

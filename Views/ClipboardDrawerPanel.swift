@@ -506,8 +506,10 @@ struct ClipboardDrawerContentView: View {
                         Spacer()
                         
                         Button(action: {
-                            NoteFloatManager.shared.createAndFloat()
                             ClipboardDrawerPanel.shared.dismissDrawer()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                                NoteFloatManager.shared.createAndFloat()
+                            }
                         }) {
                             HStack(spacing: 3) {
                                 Image(systemName: "plus")
@@ -752,8 +754,10 @@ struct DrawerItemRow: View {
                     // 一键转桌面便签
                     Button(action: {
                         let content = item.textContent ?? item.title
-                        NoteFloatManager.shared.createAndFloat(title: item.title, body: content)
                         ClipboardDrawerPanel.shared.dismissDrawer()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                            NoteFloatManager.shared.createAndFloat(title: item.title, body: content)
+                        }
                     }) {
                         Image(systemName: "note.text.badge.plus")
                             .font(.system(size: 11))

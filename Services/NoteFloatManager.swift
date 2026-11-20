@@ -14,8 +14,14 @@ final class NoteFloatManager: ObservableObject {
     
     /// 打开单条便签作为桌面独立便利贴
     func open(noteID: UUID, centerOnMouse: Bool = false) {
-        // 若已打开，直接置顶激活
+        NSApp.activate(ignoringOtherApps: true)
+        
+        // 若已打开，直接置顶激活并可重新定位
         if let existing = openPanels[noteID] {
+            if centerOnMouse {
+                let mouse = NSEvent.mouseLocation
+                existing.setFrameOrigin(NSPoint(x: mouse.x - existing.frame.width / 2, y: mouse.y - existing.frame.height / 2))
+            }
             existing.makeKeyAndOrderFront(nil)
             return
         }
@@ -44,10 +50,10 @@ final class NoteFloatManager: ObservableObject {
         }
     }
     
-    /// 新建一条便签并直接以桌面便利贴形态飞出展示
+    /// 新建一条便签并直接以桌面便利贴形态飞出展示（强制新建全新便签）
     @discardableResult
     func createAndFloat(title: String = "", body: String = "", color: Int = 0) -> Note {
-        let note = NoteStore.shared.create(title: title, body: body, color: color)
+        let note = NoteStore.shared.create(title: title, body: body, color: color, forceNew: true)
         open(noteID: note.id, centerOnMouse: true)
         return note
     }

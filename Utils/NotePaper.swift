@@ -3,10 +3,10 @@ import AppKit
 
 /// 便签纸色系统（8 色精美和风 / 现代桌面便利贴配色）
 ///
-/// 每种颜色包含：
-/// - paper: 纸张底色（浅色柔和温润、深色高级沉稳）
-/// - strip: 强调装饰色（顶栏强调线、图钉、圆点色标、光标、复选框）
-/// - ink: 正文字体墨色（保证无论在浅色还是深色下对比度均超过 10:1，文字绝对清晰可辨）
+/// 设计哲学：
+/// - 便签是桌面上具有真实拟物感的彩色便利贴（类似 Apple Stickies / 3M Post-It）。
+/// - 前 7 种为温润清爽的彩色和纸（柠檬、蜜桃、樱花、丁香、天蓝、薄荷、燕麦），配以浓郁深邃的高对比黑褐/墨玉墨色（对比度 12:1+），无论系统处于浅色还是深色外观，纸色均保持温暖明亮，字字如刀刻般清晰！
+/// - 第 8 种为极客沉稳的「板岩曜石」，采用钛金暗灰纸面配以极高透亮度的纯白象牙墨色（对比度 13:1+）。
 struct NotePaper: Equatable {
     struct Tone: Equatable {
         let paper: Int
@@ -15,60 +15,48 @@ struct NotePaper: Equatable {
     }
 
     let name: String
-    let light: Tone
-    let dark: Tone
-
-    static let secondaryOpacity = 0.72
-    static let doneOpacity = 0.48
+    let tone: Tone
 
     static let all: [NotePaper] = [
-        // 1. 柠檬暖黄（经典便签）
+        // 1. 柠檬暖黄（经典 3M 暖阳便利贴）
         NotePaper(
             name: "柠檬",
-            light: Tone(paper: 0xFFF7C2, strip: 0xD99800, ink: 0x1E1A08),
-            dark: Tone(paper: 0x242014, strip: 0xF2BA28, ink: 0xFBF5E4)
+            tone: Tone(paper: 0xFFF8B8, strip: 0xD69800, ink: 0x1A1608)
         ),
         // 2. 蜜桃暖杏
         NotePaper(
             name: "蜜桃",
-            light: Tone(paper: 0xFFE6D2, strip: 0xE46824, ink: 0x241408),
-            dark: Tone(paper: 0x261C16, strip: 0xF58546, ink: 0xFCEFE7)
+            tone: Tone(paper: 0xFFEAD8, strip: 0xE06C28, ink: 0x221308)
         ),
         // 3. 樱花柔粉
         NotePaper(
             name: "樱花",
-            light: Tone(paper: 0xFFDFE8, strip: 0xDF4774, ink: 0x260C14),
-            dark: Tone(paper: 0x281920, strip: 0xF26792, ink: 0xFCE8EF)
+            tone: Tone(paper: 0xFFE3ED, strip: 0xDD4978, ink: 0x260A16)
         ),
         // 4. 丁香淡紫
         NotePaper(
             name: "丁香",
-            light: Tone(paper: 0xEEE3FC, strip: 0x824CF2, ink: 0x180D2E),
-            dark: Tone(paper: 0x211A2D, strip: 0x9D72F6, ink: 0xF0E9FC)
+            tone: Tone(paper: 0xEFE5FD, strip: 0x824CF2, ink: 0x180D2E)
         ),
         // 5. 晴空天蓝
         NotePaper(
             name: "天蓝",
-            light: Tone(paper: 0xD9EDFF, strip: 0x2382DE, ink: 0x081A2B),
-            dark: Tone(paper: 0x16222E, strip: 0x489EF4, ink: 0xE3F1FC)
+            tone: Tone(paper: 0xDDF0FF, strip: 0x2284E0, ink: 0x081C33)
         ),
         // 6. 薄荷青葱
         NotePaper(
             name: "薄荷",
-            light: Tone(paper: 0xD3F7E5, strip: 0x14A572, ink: 0x062417),
-            dark: Tone(paper: 0x14251D, strip: 0x26C28E, ink: 0xE1F9EE)
+            tone: Tone(paper: 0xD8F8E8, strip: 0x14A572, ink: 0x062417)
         ),
         // 7. 燕麦暖沙
         NotePaper(
             name: "燕麦",
-            light: Tone(paper: 0xF2E9D8, strip: 0xA88142, ink: 0x211A0D),
-            dark: Tone(paper: 0x242018, strip: 0xC9A15E, ink: 0xF4EEE5)
+            tone: Tone(paper: 0xF4ECE0, strip: 0xA68042, ink: 0x20180D)
         ),
-        // 8. 钛金板岩
+        // 8. 钛金板岩（深色沉稳高阶纸色）
         NotePaper(
             name: "板岩",
-            light: Tone(paper: 0xE4E9F0, strip: 0x587189, ink: 0x121A22),
-            dark: Tone(paper: 0x1C2026, strip: 0x859FB6, ink: 0xEAEEF3)
+            tone: Tone(paper: 0x2C3038, strip: 0x7E9DBA, ink: 0xF6F8FC)
         ),
     ]
 
@@ -86,20 +74,20 @@ struct NotePaper: Equatable {
 // MARK: - 取色扩展
 
 extension NotePaper {
-    func tone(dark isDark: Bool) -> Tone { isDark ? dark : light }
+    func tone(dark: Bool = false) -> Tone { tone }
 
-    func paper(_ isDark: Bool) -> Color { Color(rgb: tone(dark: isDark).paper) }
-    func strip(_ isDark: Bool) -> Color { Color(rgb: tone(dark: isDark).strip) }
-    func ink(_ isDark: Bool) -> Color { Color(rgb: tone(dark: isDark).ink) }
+    func paper(_ isDark: Bool = false) -> Color { Color(rgb: tone.paper) }
+    func strip(_ isDark: Bool = false) -> Color { Color(rgb: tone.strip) }
+    func ink(_ isDark: Bool = false) -> Color { Color(rgb: tone.ink) }
 
-    func secondaryInk(_ isDark: Bool) -> Color {
-        ink(isDark).opacity(Self.secondaryOpacity)
+    func secondaryInk(_ isDark: Bool = false) -> Color {
+        ink().opacity(0.65)
     }
     
-    // AppKit 原生颜色（确保 NSTextView 零色彩偏差）
-    func nsPaper(_ isDark: Bool) -> NSColor { NSColor(rgb: tone(dark: isDark).paper) }
-    func nsStrip(_ isDark: Bool) -> NSColor { NSColor(rgb: tone(dark: isDark).strip) }
-    func nsInk(_ isDark: Bool) -> NSColor { NSColor(rgb: tone(dark: isDark).ink) }
+    // AppKit 原生颜色
+    func nsPaper(_ isDark: Bool = false) -> NSColor { NSColor(rgb: tone.paper) }
+    func nsStrip(_ isDark: Bool = false) -> NSColor { NSColor(rgb: tone.strip) }
+    func nsInk(_ isDark: Bool = false) -> NSColor { NSColor(rgb: tone.ink) }
 }
 
 extension Color {

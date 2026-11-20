@@ -247,17 +247,15 @@ struct NoteFloatContentView: View {
                 .background(paper.strip(isDark).opacity(0.08))
             }
             .background(
-                ZStack {
-                    VisualEffectView(material: .hudWindow, blendingMode: .withinWindow)
-                    paper.paper(isDark).opacity(isDark ? 0.94 : 0.96)
-                }
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(paper.paper(isDark))
             )
             .cornerRadius(14)
             .overlay(
                 RoundedRectangle(cornerRadius: 14)
-                    .stroke(paper.strip(isDark).opacity(0.28), lineWidth: 1)
+                    .stroke(paper.strip(isDark).opacity(0.35), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(isDark ? 0.35 : 0.15), radius: 10, x: 0, y: 5)
+            .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 5)
             .onHover { h in
                 isHovered = h
             }

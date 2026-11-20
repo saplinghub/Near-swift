@@ -17,7 +17,15 @@ class NoteFloatPanel: NSPanel {
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         
         var rect: NSRect
-        if let x = note.floatFrameX, let y = note.floatFrameY,
+        if centerOnMouse {
+            let mouse = NSEvent.mouseLocation
+            rect = NSRect(
+                x: min(max(mouse.x - defaultWidth / 2, screen.minX + 10), screen.maxX - defaultWidth - 10),
+                y: min(max(mouse.y - defaultHeight / 2, screen.minY + 10), screen.maxY - defaultHeight - 10),
+                width: defaultWidth,
+                height: defaultHeight
+            )
+        } else if let x = note.floatFrameX, let y = note.floatFrameY,
            let w = note.floatFrameW, let h = note.floatFrameH,
            w >= 180 && h >= 160 {
             rect = NSRect(x: x, y: y, width: w, height: h)
@@ -26,14 +34,6 @@ class NoteFloatPanel: NSPanel {
                 rect.origin.x = screen.midX - w / 2
                 rect.origin.y = screen.midY - h / 2
             }
-        } else if centerOnMouse {
-            let mouse = NSEvent.mouseLocation
-            rect = NSRect(
-                x: min(max(mouse.x - defaultWidth / 2, screen.minX + 10), screen.maxX - defaultWidth - 10),
-                y: min(max(mouse.y - defaultHeight / 2, screen.minY + 10), screen.maxY - defaultHeight - 10),
-                width: defaultWidth,
-                height: defaultHeight
-            )
         } else {
             rect = NSRect(
                 x: screen.maxX - defaultWidth - 40,
@@ -61,7 +61,8 @@ class NoteFloatPanel: NSPanel {
         self.hasShadow = true
         self.minSize = NSSize(width: 190, height: 160)
         self.isMovableByWindowBackground = true
-        self.level = note.isPinned ? .floating : .normal
+        // 桌面独立便利贴默认始终浮动在桌面各窗口之上，绝不被普通应用盖住
+        self.level = .floating
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         
         let contentView = NoteFloatContentView(noteID: note.id, panel: self)
