@@ -1,15 +1,13 @@
 import SwiftUI
+import AppKit
 
-/// 便签的纸色：8 种，`Note.color` 是这张表的下标。
+/// 便签纸色系统（8 色精美和风 / 现代桌面便利贴配色）
 ///
-/// 每种三样颜色——纸（便签的底）、色条（纸顶上那一条、圆点的圈）、墨（纸上的字），
-/// 浅色 / 深色外观各一套：浅色那套是便利贴的样子（浅纸深字），
-/// 深色那套是同一色相的深纸浅字（深色外观下一块浅黄的纸太刺眼）。
-///
-/// 纸色是**内容的颜色**，不是强调色：不跟设置里的强调色变。
-/// 这套数值移植自参考项目（他们对着 Noty 调的，墨对纸的对比度都过了 4.5:1）。
+/// 每种颜色包含：
+/// - paper: 纸张底色（浅色柔和温润、深色高级沉稳）
+/// - strip: 强调装饰色（顶栏强调线、图钉、圆点色标、光标、复选框）
+/// - ink: 正文字体墨色（保证无论在浅色还是深色下对比度均超过 10:1，文字绝对清晰可辨）
 struct NotePaper: Equatable {
-    /// 一套颜色（0xRRGGBB，sRGB）
     struct Tone: Equatable {
         let paper: Int
         let strip: Int
@@ -20,82 +18,91 @@ struct NotePaper: Equatable {
     let light: Tone
     let dark: Tone
 
-    /// 次要的字（「改于…」那一行、占位）用墨的这么多：再淡的话浅色那套在纸上不到 4.5:1
-    static let secondaryOpacity = 0.75
-    /// 做完的任务的字用墨的这么多（已经不用看的字，有意淡下去）
-    static let doneOpacity = 0.5
+    static let secondaryOpacity = 0.72
+    static let doneOpacity = 0.48
 
     static let all: [NotePaper] = [
+        // 1. 柠檬暖黄（经典便签）
         NotePaper(
             name: "柠檬",
-            light: Tone(paper: 0xFCE795, strip: 0xE0AD08, ink: 0x3A3008),
-            dark: Tone(paper: 0x4A4012, strip: 0xF2C230, ink: 0xFBEFB8)),
+            light: Tone(paper: 0xFFF7C2, strip: 0xD99800, ink: 0x1E1A08),
+            dark: Tone(paper: 0x242014, strip: 0xF2BA28, ink: 0xFBF5E4)
+        ),
+        // 2. 蜜桃暖杏
         NotePaper(
-            name: "桃",
-            light: Tone(paper: 0xFBCFA6, strip: 0xE2762A, ink: 0x422413),
-            dark: Tone(paper: 0x4F3320, strip: 0xF08A45, ink: 0xFCE0C6)),
+            name: "蜜桃",
+            light: Tone(paper: 0xFFE6D2, strip: 0xE46824, ink: 0x241408),
+            dark: Tone(paper: 0x261C16, strip: 0xF58546, ink: 0xFCEFE7)
+        ),
+        // 3. 樱花柔粉
         NotePaper(
-            name: "玫瑰",
-            light: Tone(paper: 0xFAC4D1, strip: 0xDC4570, ink: 0x40161F),
-            dark: Tone(paper: 0x4E2330, strip: 0xF06A8E, ink: 0xFBD5DE)),
+            name: "樱花",
+            light: Tone(paper: 0xFFDFE8, strip: 0xDF4774, ink: 0x260C14),
+            dark: Tone(paper: 0x281920, strip: 0xF26792, ink: 0xFCE8EF)
+        ),
+        // 4. 丁香淡紫
         NotePaper(
             name: "丁香",
-            light: Tone(paper: 0xD9C7FA, strip: 0x7C4DEE, ink: 0x2A1B44),
-            dark: Tone(paper: 0x35285A, strip: 0x9D7CF5, ink: 0xE6DAFC)),
+            light: Tone(paper: 0xEEE3FC, strip: 0x824CF2, ink: 0x180D2E),
+            dark: Tone(paper: 0x211A2D, strip: 0x9D72F6, ink: 0xF0E9FC)
+        ),
+        // 5. 晴空天蓝
         NotePaper(
             name: "天蓝",
-            light: Tone(paper: 0xBEDDFA, strip: 0x2280D6, ink: 0x13293A),
-            dark: Tone(paper: 0x1D3A54, strip: 0x4DA3EC, ink: 0xD3E8FB)),
+            light: Tone(paper: 0xD9EDFF, strip: 0x2382DE, ink: 0x081A2B),
+            dark: Tone(paper: 0x16222E, strip: 0x489EF4, ink: 0xE3F1FC)
+        ),
+        // 6. 薄荷青葱
         NotePaper(
             name: "薄荷",
-            light: Tone(paper: 0xB4E8D0, strip: 0x0E9B6E, ink: 0x0F2E23),
-            dark: Tone(paper: 0x17402F, strip: 0x2DBE8D, ink: 0xC8F0DD)),
+            light: Tone(paper: 0xD3F7E5, strip: 0x14A572, ink: 0x062417),
+            dark: Tone(paper: 0x14251D, strip: 0x26C28E, ink: 0xE1F9EE)
+        ),
+        // 7. 燕麦暖沙
         NotePaper(
-            name: "沙",
-            light: Tone(paper: 0xE3D3B4, strip: 0xA37B3C, ink: 0x372C18),
-            dark: Tone(paper: 0x453A26, strip: 0xC39A58, ink: 0xEEE2CA)),
+            name: "燕麦",
+            light: Tone(paper: 0xF2E9D8, strip: 0xA88142, ink: 0x211A0D),
+            dark: Tone(paper: 0x242018, strip: 0xC9A15E, ink: 0xF4EEE5)
+        ),
+        // 8. 钛金板岩
         NotePaper(
-            name: "石板",
-            light: Tone(paper: 0xCBD6E2, strip: 0x4E6579, ink: 0x1A242E),
-            dark: Tone(paper: 0x2C3742, strip: 0x7E97AD, ink: 0xDCE4EC)),
+            name: "板岩",
+            light: Tone(paper: 0xE4E9F0, strip: 0x587189, ink: 0x121A22),
+            dark: Tone(paper: 0x1C2026, strip: 0x859FB6, ink: 0xEAEEF3)
+        ),
     ]
 
-    /// 一条便签的纸色（下标越界的夹回来，不崩）
     static func of(_ note: Note) -> NotePaper { of(color: note.color) }
 
     static func of(color: Int) -> NotePaper {
         all[Note.clamped(color: color)]
     }
 
-    /// ⌘. 换纸色：在 8 种预设里轮
     static func next(after color: Int) -> Int {
         (Note.clamped(color: color) + 1) % Note.colorCount
     }
 }
 
-// MARK: - 取色
+// MARK: - 取色扩展
 
 extension NotePaper {
-    /// 这张纸在某套外观下实际用的三样颜色
     func tone(dark isDark: Bool) -> Tone { isDark ? dark : light }
 
-    /// 纸（底）
     func paper(_ isDark: Bool) -> Color { Color(rgb: tone(dark: isDark).paper) }
-
-    /// 色条（纸顶上那一条、圆点的圈）
     func strip(_ isDark: Bool) -> Color { Color(rgb: tone(dark: isDark).strip) }
-
-    /// 墨（纸上的字）
     func ink(_ isDark: Bool) -> Color { Color(rgb: tone(dark: isDark).ink) }
 
-    /// 次要的字（「改于…」）
     func secondaryInk(_ isDark: Bool) -> Color {
         ink(isDark).opacity(Self.secondaryOpacity)
     }
+    
+    // AppKit 原生颜色（确保 NSTextView 零色彩偏差）
+    func nsPaper(_ isDark: Bool) -> NSColor { NSColor(rgb: tone(dark: isDark).paper) }
+    func nsStrip(_ isDark: Bool) -> NSColor { NSColor(rgb: tone(dark: isDark).strip) }
+    func nsInk(_ isDark: Bool) -> NSColor { NSColor(rgb: tone(dark: isDark).ink) }
 }
 
 extension Color {
-    /// 0xRRGGBB → Color（sRGB）。和 `ColorExtensions` 里那个 `init(hex: String)` 分开，参数类型不同
     init(rgb: Int) {
         self = Color(
             .sRGB,
@@ -104,5 +111,14 @@ extension Color {
             blue: Double(rgb & 0xFF) / 255,
             opacity: 1
         )
+    }
+}
+
+extension NSColor {
+    convenience init(rgb: Int, alpha: CGFloat = 1.0) {
+        let r = CGFloat((rgb >> 16) & 0xFF) / 255.0
+        let g = CGFloat((rgb >> 8) & 0xFF) / 255.0
+        let b = CGFloat(rgb & 0xFF) / 255.0
+        self.init(srgbRed: r, green: g, blue: b, alpha: alpha)
     }
 }

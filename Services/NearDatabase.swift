@@ -79,7 +79,8 @@ final class NearDatabase {
             order_index REAL DEFAULT 0,
             created_at REAL NOT NULL,
             modified_at REAL NOT NULL,
-            deleted_at REAL
+            deleted_at REAL,
+            is_pegged INTEGER DEFAULT 0
         );
         """
         
@@ -87,6 +88,8 @@ final class NearDatabase {
             _ = sqlite3_exec(db, createDropTable, nil, nil, nil)
             _ = sqlite3_exec(db, createClipboardTable, nil, nil, nil)
             _ = sqlite3_exec(db, createNotesTable, nil, nil, nil)
+            // 增量迁移字段（如果已有表，自动补齐字段）
+            _ = sqlite3_exec(db, "ALTER TABLE notes ADD COLUMN is_pegged INTEGER DEFAULT 0;", nil, nil, nil)
         }
     }
     
@@ -307,8 +310,8 @@ final class NearDatabase {
         INSERT OR REPLACE INTO notes (
             id, title, body, color, is_pinned, is_archived, is_floating,
             float_x, float_y, float_w, float_h, order_index,
-            created_at, modified_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            created_at, modified_at, deleted_at, is_pegged
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """
         dbQueue.sync {
             var stmt: OpaquePointer?
@@ -336,6 +339,8 @@ final class NearDatabase {
                     sqlite3_bind_null(stmt, 15)
                 }
                 
+                sqlite3_bind_int(stmt, 16, note.isPegged ? 1 : 0)
+                
                 sqlite3_step(stmt)
             }
             sqlite3_finalize(stmt)
@@ -346,7 +351,7 @@ final class NearDatabase {
         let sql = """
         SELECT id, title, body, color, is_pinned, is_archived, is_floating,
                float_x, float_y, float_w, float_h, order_index,
-               created_at, modified_at, deleted_at
+               created_at, modified_at, deleted_at, is_pegged
         FROM notes;
         """
         var items: [Note] = []
@@ -377,6 +382,8 @@ final class NearDatabase {
                         deletedAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 14))
                     }
                     
+                    let isPegged = sqlite3_column_type(stmt, 15) != SQLITE_NULL ? (sqlite3_column_int(stmt, 15) == 1) : false
+                    
                     let note = Note(
                         id: id,
                         title: title,
@@ -392,7 +399,8 @@ final class NearDatabase {
                         floatFrameX: floatX,
                         floatFrameY: floatY,
                         floatFrameW: floatW,
-                        floatFrameH: floatH
+                        floatFrameH: floatH,
+                        isPegged: isPegged
                     )
                     items.append(note)
                 }

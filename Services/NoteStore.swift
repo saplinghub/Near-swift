@@ -158,6 +158,20 @@ final class NoteStore: ObservableObject {
         saveNow()
     }
 
+    func togglePeg(_ id: UUID) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[index].isPegged.toggle()
+        NearDatabase.shared.saveNote(notes[index])
+        saveNow()
+    }
+
+    func setPegged(_ isPegged: Bool, for id: UUID) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[index].isPegged = isPegged
+        NearDatabase.shared.saveNote(notes[index])
+        saveNow()
+    }
+
     func updateFloatFrame(id: UUID, frame: NSRect) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
         notes[index].floatFrameX = frame.origin.x

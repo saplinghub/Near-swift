@@ -43,6 +43,8 @@ struct Note: Identifiable, Codable, Equatable {
     var floatFrameY: Double?
     var floatFrameW: Double?
     var floatFrameH: Double?
+    /// 是否晾在顶栏晾衣绳上
+    var isPegged: Bool
 
     init(
         id: UUID = UUID(),
@@ -59,7 +61,8 @@ struct Note: Identifiable, Codable, Equatable {
         floatFrameX: Double? = nil,
         floatFrameY: Double? = nil,
         floatFrameW: Double? = nil,
-        floatFrameH: Double? = nil
+        floatFrameH: Double? = nil,
+        isPegged: Bool = false
     ) {
         self.id = id
         self.title = Note.sanitized(title: title)
@@ -76,6 +79,7 @@ struct Note: Identifiable, Codable, Equatable {
         self.floatFrameY = floatFrameY
         self.floatFrameW = floatFrameW
         self.floatFrameH = floatFrameH
+        self.isPegged = isPegged
     }
 
     /// 没归档、没删：列表里列出的、能打开的

@@ -85,6 +85,11 @@ class StatusBarManager: NSObject, NSWindowDelegate, NSMenuDelegate {
             notesItem.keyEquivalentModifierMask = [.command, .shift]
             notesItem.target = self
             menu.addItem(notesItem)
+
+            let clotheslineItem = NSMenuItem(title: "顶栏晾衣绳", action: #selector(toggleClothesline), keyEquivalent: "l")
+            clotheslineItem.keyEquivalentModifierMask = [.option]
+            clotheslineItem.target = self
+            menu.addItem(clotheslineItem)
             menu.addItem(NSMenuItem.separator())
         }
         let quitItem = NSMenuItem(title: "退出 Near", action: #selector(quitApp), keyEquivalent: "q")
@@ -139,6 +144,11 @@ class StatusBarManager: NSObject, NSWindowDelegate, NSMenuDelegate {
     /// 新建桌面独立便利贴
     @MainActor @objc func createFloatNote() {
         NoteFloatManager.shared.createAndFloat()
+    }
+
+    /// 切换顶栏晾衣绳展开/收起
+    @MainActor @objc func toggleClothesline() {
+        ClotheslineManager.shared.toggle()
     }
     
     private func loadFanFrames() {

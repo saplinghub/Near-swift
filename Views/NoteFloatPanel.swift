@@ -101,4 +101,30 @@ class NoteFloatPanel: NSPanel {
     
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    
+    // MARK: - 快捷键拦截 (⌘W 关闭便签, ⌘1~8 换色, ⌘P 置顶)
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.contains(.command) else {
+            return super.performKeyEquivalent(with: event)
+        }
+        
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if chars == "w" {
+            NoteFloatManager.shared.close(noteID: noteID)
+            return true
+        }
+        if chars == "p" {
+            NoteStore.shared.togglePin(noteID)
+            if let note = NoteStore.shared.notes.first(where: { $0.id == noteID }) {
+                self.level = note.isPinned ? .floating : .normal
+            }
+            return true
+        }
+        if let num = Int(chars), num >= 1 && num <= 8 {
+            NoteStore.shared.setColor(num - 1, for: noteID)
+            return true
+        }
+        
+        return super.performKeyEquivalent(with: event)
+    }
 }

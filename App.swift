@@ -66,6 +66,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if NoteFeature.isEnabled {
             _ = NoteStore.shared
             NoteFloatManager.shared.restoreFloatingNotes()
+            ClotheslineManager.shared.updateMonitorState()
         }
 
         Logger.shared.log("=== App Launch Completed ===")

@@ -58,6 +58,11 @@ class DropStationManager: ObservableObject {
             type: .system,
             autoDismissDelay: 4.0
         ))
+        
+        // 自动同步晾在顶栏晾衣绳上
+        Task { @MainActor in
+            ClotheslineManager.shared.refreshAndPeek()
+        }
     }
     
     /// 暂存文本
@@ -86,12 +91,21 @@ class DropStationManager: ObservableObject {
             type: .system,
             autoDismissDelay: 4.0
         ))
+        
+        // 自动同步晾在顶栏晾衣绳上
+        Task { @MainActor in
+            ClotheslineManager.shared.refreshAndPeek()
+        }
     }
     
     /// 移除中转项
     func removeItem(id: UUID) {
         NearDatabase.shared.deleteDropItem(id: id)
         items.removeAll { $0.id == id }
+        Task { @MainActor in
+            ClotheslineManager.shared.rebuildLayout()
+            ClotheslineManager.shared.updateMonitorState()
+        }
     }
     
     /// 清空中转站
@@ -103,5 +117,9 @@ class DropStationManager: ObservableObject {
             type: .system,
             autoDismissDelay: 3.0
         ))
+        Task { @MainActor in
+            ClotheslineManager.shared.rebuildLayout()
+            ClotheslineManager.shared.updateMonitorState()
+        }
     }
 }
