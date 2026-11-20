@@ -250,27 +250,49 @@ struct SettingsGeneralSection: View {
                             .cornerRadius(4)
                     }
 
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("触发位置（类 Mac 触发角，告别误触）")
                             .font(.system(size: 13, weight: .medium))
-                        
-                        Picker("", selection: $clotheslineManager.triggerArea) {
-                            ForEach(ClotheslineTriggerArea.allCases) { area in
-                                Text(area.title).tag(area)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
 
-                        HStack(spacing: 5) {
-                            Image(systemName: clotheslineManager.triggerArea.icon)
-                                .font(.system(size: 12))
-                                .foregroundColor(.nearPrimary)
-                            Text(clotheslineManager.triggerArea.hint)
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
+                        ForEach(ClotheslineTriggerArea.allCases) { area in
+                            Button(action: {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                    clotheslineManager.triggerArea = area
+                                }
+                            }) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: clotheslineManager.triggerArea == area ? "checkmark.circle.fill" : "circle")
+                                        .foregroundColor(clotheslineManager.triggerArea == area ? .nearPrimary : .secondary.opacity(0.4))
+                                        .font(.system(size: 13))
+
+                                    Image(systemName: area.icon)
+                                        .foregroundColor(clotheslineManager.triggerArea == area ? .nearPrimary : .secondary)
+                                        .font(.system(size: 12))
+                                        .frame(width: 16)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(area.title)
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(.nearTextPrimary)
+                                        Text(area.hint)
+                                            .font(.system(size: 10))
+                                            .foregroundColor(.nearTextSecondary)
+                                            .lineLimit(1)
+                                    }
+
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(clotheslineManager.triggerArea == area ? Color.nearPrimary.opacity(0.08) : Color(hex: "#F8FAFC"))
+                                .cornerRadius(8)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(clotheslineManager.triggerArea == area ? Color.nearPrimary.opacity(0.3) : Color.clear, lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .padding(.top, 2)
                     }
                 }
                 .padding(16)

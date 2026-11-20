@@ -126,8 +126,10 @@ struct SettingsView: View {
                         SettingsLogSection()
                     }
                 }
-                .padding(24)
+                .padding(20)
+                .frame(maxWidth: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             
             // 现代毛玻璃保存提示 Toast
             if let message = saveFeedbackMessage {
