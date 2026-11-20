@@ -18,6 +18,7 @@ struct ContentView: View {
     @State private var showingDeleteEventAlert = false
     @State private var eventToDelete: CountdownEvent? = nil
     @State private var draggedCountdown: CountdownEvent? = nil
+    @State private var selectedCountdownID: UUID? = nil
 
     var body: some View {
         ZStack {
@@ -197,6 +198,11 @@ struct ContentView: View {
                  )
                  .zIndex(400)
              }
+             
+             // 快捷键监听（在主页面无弹窗时生效）
+             if selectedBottomTab == 0 && !showingAddView && !showingSettingsView && !showingDeleteEventAlert {
+                 keyboardShortcutHandlers
+             }
          }
         .frame(width: 372, height: 600)
         .background(
@@ -268,13 +274,21 @@ struct ContentView: View {
                 .padding(.bottom, 4)
 
                 if let pinned = countdownManager.pinnedCountdown {
-                    CountdownCardView(countdown: pinned, onEdit: {
-                        editingCountdown = pinned
-                        showingAddView = true
-                    }, onDelete: {
-                        eventToDelete = pinned
-                        showingDeleteEventAlert = true
-                    })
+                    CountdownCardView(
+                        countdown: pinned,
+                        isSelected: selectedCountdownID == pinned.id,
+                        onSelect: {
+                            selectedCountdownID = pinned.id
+                        },
+                        onEdit: {
+                            editingCountdown = pinned
+                            showingAddView = true
+                        },
+                        onDelete: {
+                            eventToDelete = pinned
+                            showingDeleteEventAlert = true
+                        }
+                    )
                     .padding(.bottom, 12)
                 }
 
@@ -283,13 +297,21 @@ struct ContentView: View {
                         .padding(.top, 100)
                 } else if !countdownManager.activeCountdowns.isEmpty {
                     ForEach(countdownManager.activeCountdowns) { countdown in
-                        CountdownCardView(countdown: countdown, onEdit: {
-                            editingCountdown = countdown
-                            showingAddView = true
-                        }, onDelete: {
-                            eventToDelete = countdown
-                            showingDeleteEventAlert = true
-                        })
+                        CountdownCardView(
+                            countdown: countdown,
+                            isSelected: selectedCountdownID == countdown.id,
+                            onSelect: {
+                                selectedCountdownID = countdown.id
+                            },
+                            onEdit: {
+                                editingCountdown = countdown
+                                showingAddView = true
+                            },
+                            onDelete: {
+                                eventToDelete = countdown
+                                showingDeleteEventAlert = true
+                            }
+                        )
                             .opacity(draggedCountdown?.id == countdown.id ? 0.35 : 1.0)
                             .onDrag {
                                 self.draggedCountdown = countdown
@@ -322,17 +344,113 @@ struct ContentView: View {
                         .padding(.top, 100)
                 } else {
                     ForEach(countdownManager.completedCountdowns) { countdown in
-                        CountdownCardView(countdown: countdown, onDelete: {
-                            eventToDelete = countdown
-                            showingDeleteEventAlert = true
-                        })
-                            .opacity(0.7)
+                        CountdownCardView(
+                            countdown: countdown,
+                            isSelected: selectedCountdownID == countdown.id,
+                            onSelect: {
+                                selectedCountdownID = countdown.id
+                            },
+                            onDelete: {
+                                eventToDelete = countdown
+                                showingDeleteEventAlert = true
+                            }
+                        )
+                        .opacity(0.7)
                     }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 40) // Adjusted for minimal bar
             .padding(.top, 8)
+        }
+    }
+    
+    // MARK: - 键盘导航与快捷键支持
+    
+    @ViewBuilder
+    private var keyboardShortcutHandlers: some View {
+        Group {
+            Button(action: selectPrevious) { EmptyView() }
+                .keyboardShortcut(.upArrow, modifiers: [])
+            Button(action: selectNext) { EmptyView() }
+                .keyboardShortcut(.downArrow, modifiers: [])
+            Button(action: editSelected) { EmptyView() }
+                .keyboardShortcut(.return, modifiers: [])
+            Button(action: editSelected) { EmptyView() }
+                .keyboardShortcut(.space, modifiers: [])
+            Button(action: deleteSelected) { EmptyView() }
+                .keyboardShortcut(.delete, modifiers: [.command])
+            Button(action: deleteSelected) { EmptyView() }
+                .keyboardShortcut(.delete, modifiers: [])
+            Button(action: togglePinSelected) { EmptyView() }
+                .keyboardShortcut("p", modifiers: [.command])
+            Button(action: {
+                editingCountdown = nil
+                showingAddView = true
+            }) { EmptyView() }
+            .keyboardShortcut("n", modifiers: [.command])
+            Button(action: {
+                selectedCountdownID = nil
+            }) { EmptyView() }
+            .keyboardShortcut(.escape, modifiers: [])
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+    }
+
+    private var allActiveEvents: [CountdownEvent] {
+        var events: [CountdownEvent] = []
+        if let pinned = countdownManager.pinnedCountdown {
+            events.append(pinned)
+        }
+        events.append(contentsOf: countdownManager.activeCountdowns)
+        return events
+    }
+
+    private func selectNext() {
+        let events = selectedTopTab == 0 ? allActiveEvents : countdownManager.completedCountdowns
+        guard !events.isEmpty else { return }
+        guard let currentID = selectedCountdownID,
+              let currentIndex = events.firstIndex(where: { $0.id == currentID }) else {
+            selectedCountdownID = events.first?.id
+            return
+        }
+        let nextIndex = min(currentIndex + 1, events.count - 1)
+        selectedCountdownID = events[nextIndex].id
+    }
+
+    private func selectPrevious() {
+        let events = selectedTopTab == 0 ? allActiveEvents : countdownManager.completedCountdowns
+        guard !events.isEmpty else { return }
+        guard let currentID = selectedCountdownID,
+              let currentIndex = events.firstIndex(where: { $0.id == currentID }) else {
+            selectedCountdownID = events.last?.id
+            return
+        }
+        let prevIndex = max(currentIndex - 1, 0)
+        selectedCountdownID = events[prevIndex].id
+    }
+
+    private func editSelected() {
+        guard let id = selectedCountdownID,
+              let event = (allActiveEvents + countdownManager.completedCountdowns).first(where: { $0.id == id }) else { return }
+        if !event.isCompleted {
+            editingCountdown = event
+            showingAddView = true
+        }
+    }
+
+    private func deleteSelected() {
+        guard let id = selectedCountdownID,
+              let event = (allActiveEvents + countdownManager.completedCountdowns).first(where: { $0.id == id }) else { return }
+        eventToDelete = event
+        showingDeleteEventAlert = true
+    }
+
+    private func togglePinSelected() {
+        guard let id = selectedCountdownID else { return }
+        withAnimation(.spring()) {
+            countdownManager.togglePin(id)
         }
     }
     

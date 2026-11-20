@@ -3,6 +3,8 @@ import SwiftUI
 struct CountdownCardView: View {
     @EnvironmentObject var countdownManager: CountdownManager
     let countdown: CountdownEvent
+    var isSelected: Bool = false
+    var onSelect: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
     @State private var isHovered = false
@@ -154,6 +156,14 @@ struct CountdownCardView: View {
                     y: isHovered ? 4 : 1
                 )
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(isSelected ? Color.nearPrimary : (isHovered ? Color.nearPrimary.opacity(0.18) : Color.clear), lineWidth: isSelected ? 1.5 : 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture {
+            onSelect?()
+        }
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.15)) {
                 isHovered = hovering
