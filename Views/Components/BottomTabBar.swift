@@ -20,7 +20,9 @@ struct BottomTabBar: View {
                     HStack(spacing: 0) {
                         ForEach(0..<tabs.count, id: \.self) { index in
                             Button(action: {
-                                selectedTab = index
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                    selectedTab = index
+                                }
                             }) {
                                 VStack(spacing: 4) {
                                     Image(systemName: tabs[index].icon)

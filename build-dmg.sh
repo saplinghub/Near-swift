@@ -87,9 +87,15 @@ if [ -d "$APP_BUNDLE/Contents/Frameworks" ]; then
     done
 fi
 
-# 3. 对整个 App 进行深度签名（跳过对 bundle 文件夹的单独签名，它会由 --deep 处理）
-echo "Final bundle signing..."
-codesign --force --sign - --deep "$APP_BUNDLE"
+# 3. 对内部主二进制与整个 App 指定稳定的 Designated Requirement
+# 这一步极其关键：默认 ad-hoc 签名会把 requirement 绑死在当前二进制的哈希 (cdhash) 上，
+# 导致每次重新编译/安装安装包时 cdhash 改变，系统 TCC 判定为全新未知应用并撤销辅助功能授权。
+# 显式指定 identifier 约束后，TCC 授权跨版本/重新安装永久生效保持！
+echo "Signing inner binary with persistent designated requirement..."
+codesign --force --sign - --requirements '=designated => identifier "'"$BUNDLE_IDENTIFIER"'"' --timestamp=none "$APP_BUNDLE/Contents/MacOS/$ORIGINAL_BINARY_NAME"
+
+echo "Final bundle signing with persistent designated requirement..."
+codesign --force --sign - --requirements '=designated => identifier "'"$BUNDLE_IDENTIFIER"'"' --deep "$APP_BUNDLE"
 
 # 6. Create DMG
 echo "💿 Creating DMG..."

@@ -34,7 +34,9 @@ struct NearTabPicker: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                selection = index
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                    selection = index
+                                }
                             }
                     }
                 }

@@ -4,10 +4,6 @@ import SwiftUI
 class PetWindow: NSPanel {
     private var model: PetModel
     private var bundle: PetBundle?
-    private var trackingArea: NSTrackingArea?
-    
-    // 鼠标悬停计时器：等待用户停留 0.8 秒后方展开，避免鼠标快速滑过时误触闪烁
-    private var hoverShowWorkItem: DispatchWorkItem?
     
     init(contentRect: NSRect, model: PetModel, bundle: PetBundle? = nil) {
         self.model = model
@@ -40,63 +36,23 @@ class PetWindow: NSPanel {
         
         // 监听移动以同步气泡与侧向面板
         NotificationCenter.default.addObserver(self, selector: #selector(windowMoved), name: NSWindow.didMoveNotification, object: self)
-        
-        setupTrackingArea()
-    }
-    
-    private func setupTrackingArea() {
-        guard let view = self.contentView else { return }
-        if let old = trackingArea {
-            view.removeTrackingArea(old)
-        }
-        let area = NSTrackingArea(
-            rect: view.bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        view.addTrackingArea(area)
-        self.trackingArea = area
-    }
-    
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        
-        // 鼠标移动到桌宠上方，延时 0.8 秒后平滑展开
-        hoverShowWorkItem?.cancel()
-        let workItem = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
-            let isLeft = self.model.dockEdge == .left
-            let isRight = self.model.dockEdge == .right
-            RadialClipboardPanel.shared.showNearPet(petFrame: self.frame, isDockedLeft: isLeft, isDockedRight: isRight)
-        }
-        self.hoverShowWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: workItem)
-    }
-    
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        
-        // 取消尚未触发的展开定时器
-        hoverShowWorkItem?.cancel()
-        hoverShowWorkItem = nil
-        
-        // 鼠标离开桌宠：延迟检查并收起剪贴板面板
-        RadialClipboardPanel.shared.scheduleDismiss(delay: 0.5)
     }
     
     @objc private func windowMoved() {
         PetManager.shared.handleWindowMoved()
-        // 移动桌宠时取消待展开任务并收起展开面板
-        hoverShowWorkItem?.cancel()
-        hoverShowWorkItem = nil
-        RadialClipboardPanel.shared.dismissImmediately()
+        DropShelfPanel.shared.dismissShelf()
+        ClipboardDrawerPanel.shared.dismissDrawer()
     }
     
-    // 鼠标抬起时触发吸附检查
+    // 鼠标抬起时触发吸附检查与双击呼出抽屉
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
         PetManager.shared.finishDragging()
+        
+        // 双击桌宠：秒速切换随行文书阁抽屉！
+        if event.clickCount == 2 {
+            ClipboardDrawerPanel.shared.toggleNearPet(petFrame: self.frame)
+        }
     }
     
     // 桌宠不抢夺键盘焦点
@@ -127,8 +83,12 @@ class PetHostingView<Content: View>: NSHostingView<Content> {
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let pboard = sender.draggingPasteboard
         if let types = pboard.types, !types.isEmpty {
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
                 PetManager.shared.saySomething(text: "陛下要暂存此物？交给奴才便是！📦", type: .system)
+                if let win = self.targetWindow {
+                    DropShelfPanel.shared.showNearPet(petFrame: win.frame)
+                }
             }
             return .copy
         }
@@ -140,16 +100,22 @@ class PetHostingView<Content: View>: NSHostingView<Content> {
         
         // 1. 尝试接收文件
         if let urls = pboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL], !urls.isEmpty {
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 DropStationManager.shared.storeFiles(urls: urls)
+                if let win = self?.targetWindow {
+                    DropShelfPanel.shared.showNearPet(petFrame: win.frame)
+                }
             }
             return true
         }
         
         // 2. 尝试接收文本
         if let string = pboard.string(forType: .string), !string.isEmpty {
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 DropStationManager.shared.storeText(string)
+                if let win = self?.targetWindow {
+                    DropShelfPanel.shared.showNearPet(petFrame: win.frame)
+                }
             }
             return true
         }

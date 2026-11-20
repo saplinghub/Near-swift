@@ -16,7 +16,9 @@ struct PageHeader: View {
             
             // Right: Settings Button
             Button(action: {
-                showingSettingsSheet = true
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
+                    showingSettingsSheet = true
+                }
             }) {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 16, weight: .medium))

@@ -40,7 +40,9 @@ struct HeaderView: View {
 
                 // Settings Button
                 Button(action: {
-                    showingSettingsSheet = true
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
+                        showingSettingsSheet = true
+                    }
                 }) {
                     Image(systemName: "gearshape.fill") // Using sun.max or gear based on image, image looks like a sun/gear hybrid or just settings. Keeping gear for now but styling it simpler.
                     // Actually image shows a "Sun" icon maybe? Or a valid settings icon.

@@ -41,21 +41,21 @@ struct ContentView: View {
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                        .transition(.opacity)
+                        .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
                     } else if selectedBottomTab == 1 {
                          // Tab 1: Intelligent Calendar
                          VStack(spacing: 0) {
                              PageHeader(title: "日历", showingSettingsSheet: $showingSettingsView)
                              CalendarView()
                          }
-                         .transition(.opacity)
+                         .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
                     } else if selectedBottomTab == 2 {
                          // Tab 2: System View
                          VStack(spacing: 0) {
                              PageHeader(title: "系统", showingSettingsSheet: $showingSettingsView)
                              SystemView()
                          }
-                         .transition(.opacity)
+                         .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
                     } else if selectedBottomTab == 3 {
                          // Tab 3: Mine/Settings Placeholder
                          VStack(spacing: 0) {
@@ -93,12 +93,14 @@ struct ContentView: View {
                                  }
 
                                  Button("打开设置") {
-                                     showingSettingsView = true
+                                     withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
+                                         showingSettingsView = true
+                                     }
                                  }
                              }
                              .frame(maxWidth: .infinity, maxHeight: .infinity)
                          }
-                         .transition(.opacity)
+                         .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -282,7 +284,9 @@ struct ContentView: View {
                         },
                         onEdit: {
                             editingCountdown = pinned
-                            showingAddView = true
+                            withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
+                                showingAddView = true
+                            }
                         },
                         onDelete: {
                             eventToDelete = pinned
@@ -305,7 +309,9 @@ struct ContentView: View {
                             },
                             onEdit: {
                                 editingCountdown = countdown
-                                showingAddView = true
+                                withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
+                                    showingAddView = true
+                                }
                             },
                             onDelete: {
                                 eventToDelete = countdown
@@ -386,7 +392,9 @@ struct ContentView: View {
                 .keyboardShortcut("p", modifiers: [.command])
             Button(action: {
                 editingCountdown = nil
-                showingAddView = true
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
+                    showingAddView = true
+                }
             }) { EmptyView() }
             .keyboardShortcut("n", modifiers: [.command])
             Button(action: {
@@ -436,7 +444,9 @@ struct ContentView: View {
               let event = (allActiveEvents + countdownManager.completedCountdowns).first(where: { $0.id == id }) else { return }
         if !event.isCompleted {
             editingCountdown = event
-            showingAddView = true
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
+                showingAddView = true
+            }
         }
     }
 
