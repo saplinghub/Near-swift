@@ -267,20 +267,38 @@ struct ShelfCardRow: View {
     
     var body: some View {
         HStack(spacing: 8) {
+            let isMissing: Bool = {
+                guard let url = item.fileURL else { return false }
+                return !FileManager.default.fileExists(atPath: url.path)
+            }()
+
             ZStack {
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(item.isImage ? Color.purple.opacity(0.12) : Color.orange.opacity(0.12))
+                    .fill(isMissing ? Color.red.opacity(0.12) : (item.isImage ? Color.purple.opacity(0.12) : Color.orange.opacity(0.12)))
                     .frame(width: 28, height: 28)
-                Image(systemName: item.isImage ? "photo" : (item.fileURL != nil ? "doc.fill" : "text.quote"))
+                Image(systemName: isMissing ? "exclamationmark.triangle.fill" : (item.isImage ? "photo" : (item.fileURL != nil ? "doc.fill" : "text.quote")))
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(item.isImage ? .purple : .orange)
+                    .foregroundColor(isMissing ? .orange : (item.isImage ? .purple : .orange))
             }
             
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .foregroundColor(.nearTextPrimary)
+                HStack(spacing: 4) {
+                    Text(item.title)
+                        .font(.system(size: 11, weight: .medium))
+                        .strikethrough(isMissing, color: .secondary)
+                        .lineLimit(1)
+                        .foregroundColor(isMissing ? .secondary : .nearTextPrimary)
+                    
+                    if isMissing {
+                        Text("已移失")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(.orange)
+                            .padding(.horizontal, 3)
+                            .padding(.vertical, 1)
+                            .background(Color.orange.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                }
                 
                 Text(timeString(from: item.addedAt))
                     .font(.system(size: 9))
@@ -311,7 +329,15 @@ struct ShelfCardRow: View {
         .onTapGesture(count: 2) {
             // 双击快速打开或访达定位
             if let url = item.fileURL {
-                NSWorkspace.shared.activateFileViewerSelecting([url])
+                if FileManager.default.fileExists(atPath: url.path) {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                } else {
+                    NotificationManager.shared.post(NearNotification(
+                        message: "「\(item.title)」在原文件夹已被删除或移动！",
+                        type: .system,
+                        autoDismissDelay: 3.0
+                    ))
+                }
             } else if let text = item.textContent {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)

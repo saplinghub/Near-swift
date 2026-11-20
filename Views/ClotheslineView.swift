@@ -170,29 +170,66 @@ private struct ClotheslineCardView: View {
             )
 
         case .dropItem(let drop):
-            VStack(spacing: 4) {
-                if let url = drop.fileURL, FileManager.default.fileExists(atPath: url.path) {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                        .resizable()
-                        .frame(width: 32, height: 32)
-                } else {
-                    Image(systemName: "doc.fill")
-                        .font(.system(size: 26))
-                        .foregroundColor(.blue)
-                }
+            let isMissing: Bool = {
+                guard let url = drop.fileURL else { return false }
+                return !FileManager.default.fileExists(atPath: url.path)
+            }()
 
-                Text(drop.title)
-                    .font(.system(size: 10, weight: .medium))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
+            if isMissing {
+                // 失效文件卡片：虚化半透、虚线警示描边、删除线与一键取下提示
+                VStack(spacing: 3) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 22))
+                        .foregroundColor(.orange)
+                    
+                    Text(drop.title)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .strikethrough(true, color: .secondary.opacity(0.8))
+                        .lineLimit(1)
+                        .foregroundColor(.secondary)
+                    
+                    Text("文件已丢失")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundColor(.orange)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Color.orange.opacity(0.15))
+                        .clipShape(Capsule())
+                }
+                .padding(6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.primary.opacity(isDark ? 0.08 : 0.04))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.orange.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                )
+                .opacity(0.75)
+                .help("原文件已被移动或删除，点击即可从晾衣绳清理")
+            } else {
+                VStack(spacing: 4) {
+                    if let url = drop.fileURL {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                            .resizable()
+                            .frame(width: 32, height: 32)
+                    } else {
+                        Image(systemName: "doc.fill")
+                            .font(.system(size: 26))
+                            .foregroundColor(.blue)
+                    }
+
+                    Text(drop.title)
+                        .font(.system(size: 10, weight: .medium))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(VisualEffectView(material: .hudWindow, blendingMode: .withinWindow))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.primary.opacity(0.15), lineWidth: 1)
+                )
             }
-            .padding(6)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(VisualEffectView(material: .hudWindow, blendingMode: .withinWindow))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.primary.opacity(0.15), lineWidth: 1)
-            )
         }
     }
 
@@ -202,7 +239,17 @@ private struct ClotheslineCardView: View {
             NoteFloatManager.shared.open(noteID: note.id, centerOnMouse: true)
         case .dropItem(let drop):
             if let url = drop.fileURL {
-                NSWorkspace.shared.open(url)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    NSWorkspace.shared.open(url)
+                } else {
+                    // 原文件已失效，点击优雅取下并向用户发出轻提示
+                    ClotheslineManager.shared.unpeg(item: hang.item)
+                    NotificationManager.shared.post(NearNotification(
+                        message: "「\(drop.title)」在原路径已被删除或移动，已为您从晾衣绳取下！",
+                        type: .system,
+                        autoDismissDelay: 3.5
+                    ))
+                }
             }
         }
     }
