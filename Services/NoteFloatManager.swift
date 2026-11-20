@@ -50,9 +50,9 @@ final class NoteFloatManager: ObservableObject {
         }
     }
     
-    /// 新建一条便签并直接以桌面便利贴形态飞出展示（强制新建全新便签）
+    /// 新建一条便签并直接以桌面便利贴形态飞出展示（强制新建全新便签，未指定纸色时自动轮换彩虹和纸）
     @discardableResult
-    func createAndFloat(title: String = "", body: String = "", color: Int = 0) -> Note {
+    func createAndFloat(title: String = "", body: String = "", color: Int? = nil) -> Note {
         let note = NoteStore.shared.create(title: title, body: body, color: color, forceNew: true)
         open(noteID: note.id, centerOnMouse: true)
         return note

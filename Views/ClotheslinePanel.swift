@@ -26,7 +26,9 @@ final class ClotheslinePanel: NSPanel {
         self.backgroundColor = .clear
         self.isOpaque = false
         self.hasShadow = false
-        self.level = .floating
+        self.isFloatingPanel = true
+        self.hidesOnDeactivate = false
+        self.level = NSWindow.Level(Int(CGWindowLevelForKey(.statusWindow)) + 1)
         self.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         self.isMovable = false
         self.ignoresMouseEvents = false
@@ -40,8 +42,7 @@ final class ClotheslinePanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    func slideDown() {
-        guard let screen = NSScreen.main else { return }
+    func slideDown(on screen: NSScreen) {
         let height = ClotheslineLayout.panelHeight(width: screen.frame.width)
         let top = ClotheslineLayout.top(
             screen: screen.frame,
@@ -55,7 +56,7 @@ final class ClotheslinePanel: NSPanel {
         let hiddenFrame = NSRect(x: screen.frame.minX, y: top - 20, width: screen.frame.width, height: height)
 
         if !isSlidDown {
-            self.setFrame(hiddenFrame, display: true)
+            self.setFrame(hiddenFrame, display: false)
             self.alphaValue = 0.0
             self.orderFront(nil)
 
@@ -70,14 +71,9 @@ final class ClotheslinePanel: NSPanel {
     }
 
     func slideUp() {
-        guard isSlidDown, let screen = NSScreen.main else { return }
-        let height = ClotheslineLayout.panelHeight(width: screen.frame.width)
-        let top = ClotheslineLayout.top(
-            screen: screen.frame,
-            visible: screen.visibleFrame,
-            menuBar: NSStatusBar.system.thickness
-        )
-        let hiddenFrame = NSRect(x: screen.frame.minX, y: top - 20, width: screen.frame.width, height: height)
+        guard isSlidDown else { return }
+        let current = self.frame
+        let hiddenFrame = NSRect(x: current.minX, y: current.maxY - 20, width: current.width, height: current.height)
 
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.24

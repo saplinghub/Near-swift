@@ -4,11 +4,12 @@ import SwiftUI
 /// - 原生高对比度排版，彻底解决背景衬托下文字看不清的问题
 /// - 原生 NSTextView 编辑器：待办回车自动续行、单击方框勾选、⌘T 快捷插入
 /// - 8 色精美和风 / 现代高级纸色，深色/浅色模式完美适配
-/// - 快捷顶栏：色盘切换、标题编辑、置顶图钉、挂到晾衣绳、新建便签
+/// - 快捷顶栏：色盘切换、标题编辑、置顶图钉、挂到晾衣绳、贴边收纳、新建便签
 /// - 底部精细化状态条：待办完成度胶囊、字数统计、修改时间
 struct NoteFloatContentView: View {
     let noteID: UUID
     weak var panel: NoteFloatPanel?
+    @ObservedObject var state: NoteFloatState
     
     @ObservedObject private var store = NoteStore.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -30,14 +31,14 @@ struct NoteFloatContentView: View {
             
             VStack(spacing: 0) {
                 // MARK: - 顶部优雅工具栏
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     // 纸色切换胶囊
                     Button(action: {
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
                             showColorPicker.toggle()
                         }
                     }) {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 3) {
                             Circle()
                                 .fill(paper.strip(isDark))
                                 .frame(width: 10, height: 10)
@@ -46,7 +47,7 @@ struct NoteFloatContentView: View {
                                 .font(.system(size: 7, weight: .bold))
                                 .foregroundColor(paper.ink(isDark).opacity(0.6))
                         }
-                        .padding(.horizontal, 5)
+                        .padding(.horizontal, 4)
                         .padding(.vertical, 3)
                         .background(paper.strip(isDark).opacity(0.15))
                         .clipShape(Capsule())
@@ -81,7 +82,7 @@ struct NoteFloatContentView: View {
                     // 快捷添加待办
                     Button(action: insertTodoItem) {
                         Image(systemName: "checklist")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(paper.ink(isDark).opacity(0.75))
                             .padding(4)
                             .background(paper.strip(isDark).opacity(0.1))
@@ -95,35 +96,49 @@ struct NoteFloatContentView: View {
                         hangOnClothesline(note: currentNote)
                     }) {
                         Image(systemName: currentNote.isPegged ? "arrow.up.to.line.compact" : "hanger")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(currentNote.isPegged ? Color.orange : paper.ink(isDark).opacity(0.7))
                             .padding(4)
-                            .background(paper.strip(isDark).opacity(0.1))
+                            .background(currentNote.isPegged ? Color.orange.opacity(0.18) : paper.strip(isDark).opacity(0.1))
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                     }
                     .buttonStyle(.plain)
                     .help(currentNote.isPegged ? "已挂在顶栏晾衣绳（点击取下）" : "挂到屏幕顶栏晾衣绳")
                     
-                    // 置顶切换
+                    // 置顶切换（可靠置顶，永不沉底）
                     Button(action: {
                         togglePin(note: currentNote)
                     }) {
                         Image(systemName: currentNote.isPinned ? "pin.fill" : "pin")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(currentNote.isPinned ? Color.orange : paper.ink(isDark).opacity(0.7))
                             .padding(4)
                             .background(currentNote.isPinned ? Color.orange.opacity(0.18) : paper.strip(isDark).opacity(0.1))
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                     }
                     .buttonStyle(.plain)
-                    .help(currentNote.isPinned ? "取消置顶" : "置顶于桌面最前")
+                    .help(currentNote.isPinned ? "取消置顶 (快捷键 ⌘P)" : "置顶于桌面最前 (快捷键 ⌘P)")
                     
-                    // 新建便利贴
+                    // 屏幕右侧贴边缩边收纳
                     Button(action: {
-                        NoteFloatManager.shared.createAndFloat(color: NotePaper.next(after: currentNote.color))
+                        panel?.toggleEdgeTuck()
+                    }) {
+                        Image(systemName: "sidebar.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(state.isTucked ? Color.orange : paper.ink(isDark).opacity(0.7))
+                            .padding(4)
+                            .background(state.isTucked ? Color.orange.opacity(0.18) : paper.strip(isDark).opacity(0.1))
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain)
+                    .help(state.isTucked ? "取消贴边收纳，自由浮动 (快捷键 ⌘E)" : "贴靠屏幕右侧缩边收纳 (快捷键 ⌘E)")
+                    
+                    // 新建便利贴（自动轮换丰富彩色和纸）
+                    Button(action: {
+                        NoteFloatManager.shared.createAndFloat()
                     }) {
                         Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: 10, weight: .bold))
                             .foregroundColor(paper.ink(isDark).opacity(0.75))
                             .padding(4)
                             .background(paper.strip(isDark).opacity(0.1))
@@ -146,8 +161,8 @@ struct NoteFloatContentView: View {
                     .buttonStyle(.plain)
                     .help("收起便利贴 (可在随行文书阁中随时唤醒)")
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 7)
                 .background(paper.strip(isDark).opacity(0.12))
                 
                 // 纸色展开选择板
@@ -255,6 +270,26 @@ struct NoteFloatContentView: View {
                 RoundedRectangle(cornerRadius: 14)
                     .stroke(paper.strip(isDark).opacity(0.35), lineWidth: 1)
             )
+            .overlay(
+                Group {
+                    if state.isTuckedCollapsed {
+                        ZStack {
+                            paper.strip(isDark)
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white)
+                        }
+                        .frame(width: 22)
+                        .clipShape(RoundedRectangle(cornerRadius: 11))
+                        .shadow(color: .black.opacity(0.25), radius: 3, x: -1, y: 0)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            panel?.toggleEdgeTuck()
+                        }
+                    }
+                }
+            )
             .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 5)
             .onHover { h in
                 isHovered = h
@@ -265,8 +300,9 @@ struct NoteFloatContentView: View {
     }
     
     private func togglePin(note: Note) {
+        let nextPinned = !note.isPinned
         store.togglePin(note.id)
-        panel?.level = (!note.isPinned) ? .floating : .normal
+        panel?.updatePinLevel(isPinned: nextPinned)
     }
     
     private func hangOnClothesline(note: Note) {

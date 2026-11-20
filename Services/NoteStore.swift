@@ -96,17 +96,28 @@ final class NoteStore: ObservableObject {
 
     // MARK: - 增删改
 
+    private var lastCreatedColorIndex: Int = -1
+
     /// 新建一条并返回它（已写进内存，落盘走合并）
+    /// - 若未指定纸色（nil），则在 8 种彩色和纸中自动轮换，带来丰富多彩的视觉体验
     @discardableResult
-    func create(title: String = "", body: String = "", color: Int = 0, forceNew: Bool = false) -> Note {
+    func create(title: String = "", body: String = "", color: Int? = nil, forceNew: Bool = false) -> Note {
         // 如果没有传入内容，且非强制新建，且已有空白便签，就复用它
         if !forceNew && title.isEmpty && body.isEmpty, let blank = notes.first(where: { $0.isBlank && $0.isActive }) {
             return blank
         }
+        let chosenColor: Int
+        if let c = color {
+            chosenColor = Note.clamped(color: c)
+            lastCreatedColorIndex = chosenColor
+        } else {
+            lastCreatedColorIndex = (lastCreatedColorIndex + 1) % Note.colorCount
+            chosenColor = lastCreatedColorIndex
+        }
         let note = Note(
             title: title,
             body: body,
-            color: color,
+            color: chosenColor,
             order: nextOrder()
         )
         notes.insert(note, at: 0)

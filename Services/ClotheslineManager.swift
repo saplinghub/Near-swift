@@ -34,7 +34,7 @@ final class ClotheslineModel: ObservableObject {
 
 /// 晾衣绳管理器（单例，运行在 MainActor）：
 /// 1. 协调 Verlet 物理计算与 60 Hz 驱动
-/// 2. 菜单栏悬停感应（鼠标停留顶栏 0.3s 自动滑下，移开 0.4s 自动隐退）
+/// 2. 屏幕顶栏微风感应（多屏安全、高灵敏悬停滑入与精准防呆移出收纳）
 /// 3. 管理便签与文件的挂载、取下、交互
 @MainActor
 final class ClotheslineManager: NSObject {
@@ -51,10 +51,10 @@ final class ClotheslineManager: NSObject {
     // 卡片绑定的绳索与质点下标 (id -> (ropeIndex, nodeIndex))
     private var nodeBindings: [UUID: (rope: Int, index: Int)] = [:]
 
-    // 鼠标全局感应与防抖计时器
-    private var mouseMonitor: Any?
-    private var enterTimer: Timer?
-    private var leaveTimer: Timer?
+    // 鼠标全局感应心跳状态机
+    private var monitorTimer: Timer?
+    private var enterTicks: Int = 0
+    private var leaveTicks: Int = 0
     private var isExpanded = false
 
     override init() {
@@ -94,16 +94,6 @@ final class ClotheslineManager: NSObject {
         updateMonitorState()
         if !currentItems.isEmpty {
             show()
-            // 自动停留 3 秒给用户看效果
-            leaveTimer?.invalidate()
-            leaveTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self = self else { return }
-                    if !self.isMouseOverPanelOrStrip() {
-                        self.hide()
-                    }
-                }
-            }
         }
     }
 
@@ -119,8 +109,9 @@ final class ClotheslineManager: NSObject {
         guard !isExpanded else { return }
         ensurePanel()
         rebuildLayout()
+        guard let screen = currentTargetScreen() else { return }
         isExpanded = true
-        panel?.slideDown()
+        panel?.slideDown(on: screen)
         startTicking()
     }
 
@@ -128,14 +119,14 @@ final class ClotheslineManager: NSObject {
         guard isExpanded else { return }
         isExpanded = false
         panel?.slideUp()
-        leaveTimer?.invalidate()
-        leaveTimer = nil
+        leaveTicks = 0
+        enterTicks = 0
     }
 
     // MARK: - 物理布局与质点对齐
 
     func rebuildLayout() {
-        guard let screen = NSScreen.main else { return }
+        guard let screen = currentTargetScreen() else { return }
         let items = currentItems
         let plan = ClotheslineLayout.plan(cardCount: items.count, width: screen.frame.width)
 
@@ -166,7 +157,7 @@ final class ClotheslineManager: NSObject {
         startTicking()
     }
 
-    // MARK: - 物理仿真驱动（兼容 macOS 12+，静止时 0 CPU）
+    // MARK: - 物理仿真驱动（静止时 0 CPU）
 
     private func startTicking() {
         guard physicsTimer == nil else { return }
@@ -244,74 +235,82 @@ final class ClotheslineManager: NSObject {
         }
     }
 
-    // MARK: - 顶栏鼠标悬停感应 (仅有挂件时启用，0 功耗)
+    // MARK: - 顶栏微风悬停感应与离开高可靠检测（心跳状态机）
 
     func updateMonitorState() {
         if currentItems.isEmpty {
             stopMonitor()
+            if isExpanded { hide() }
         } else {
             startMonitor()
         }
     }
 
     private func startMonitor() {
-        guard mouseMonitor == nil else { return }
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+        guard monitorTimer == nil else { return }
+        enterTicks = 0
+        leaveTicks = 0
+        // 每 0.12 秒心跳检测鼠标坐标，不受任何焦点或跨 App 遮挡影响，0 功耗可靠感应
+        monitorTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.handleMouseMoved()
+                self?.checkMouseState()
             }
         }
     }
 
     private func stopMonitor() {
-        if let m = mouseMonitor {
-            NSEvent.removeMonitor(m)
-            mouseMonitor = nil
-        }
-        enterTimer?.invalidate()
-        enterTimer = nil
-        leaveTimer?.invalidate()
-        leaveTimer = nil
+        monitorTimer?.invalidate()
+        monitorTimer = nil
+        enterTicks = 0
+        leaveTicks = 0
     }
 
-    private func handleMouseMoved() {
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.main else { return }
-        let strip = ClotheslineLayout.strip(screen: screen.frame, menuBar: NSStatusBar.system.thickness + 4)
+    private func checkMouseState() {
+        guard !currentItems.isEmpty else {
+            stopMonitor()
+            return
+        }
 
-        if strip.contains(mouse) {
-            leaveTimer?.invalidate()
-            leaveTimer = nil
-            if !isExpanded && enterTimer == nil {
-                enterTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
-                    Task { @MainActor [weak self] in
-                        self?.show()
-                    }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = currentTargetScreen() else { return }
+        let topStrip = CGRect(x: screen.frame.minX, y: screen.frame.maxY - 32, width: screen.frame.width, height: 32)
+
+        if !isExpanded {
+            if topStrip.contains(mouse) {
+                enterTicks += 1
+                // 停留满 2 次心跳（约 0.24 秒），轻盈滑下展开
+                if enterTicks >= 2 {
+                    show()
+                    enterTicks = 0
                 }
-            }
-        } else if isExpanded {
-            enterTimer?.invalidate()
-            enterTimer = nil
-            if !isMouseOverPanelOrStrip() && leaveTimer == nil {
-                leaveTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
-                    Task { @MainActor [weak self] in
-                        self?.hide()
-                    }
-                }
+            } else {
+                enterTicks = 0
             }
         } else {
-            enterTimer?.invalidate()
-            enterTimer = nil
+            if isMouseOverPanelOrStrip(mouse: mouse, on: screen) {
+                leaveTicks = 0
+            } else {
+                leaveTicks += 1
+                // 离开面板与顶栏超过 3 次心跳（约 0.36 秒），平滑收缩隐藏
+                if leaveTicks >= 3 {
+                    hide()
+                    leaveTicks = 0
+                }
+            }
         }
     }
 
-    private func isMouseOverPanelOrStrip() -> Bool {
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.main else { return false }
-        let strip = ClotheslineLayout.strip(screen: screen.frame, menuBar: NSStatusBar.system.thickness + 4)
-        if strip.contains(mouse) { return true }
-        if let p = panel, p.frame.contains(mouse) { return true }
+    private func isMouseOverPanelOrStrip(mouse: NSPoint, on screen: NSScreen) -> Bool {
+        let topStrip = CGRect(x: screen.frame.minX, y: screen.frame.maxY - 36, width: screen.frame.width, height: 36)
+        if topStrip.contains(mouse) { return true }
+        if let p = panel, p.frame.insetBy(dx: -5, dy: -10).contains(mouse) { return true }
         return false
+    }
+
+    /// 精准获取鼠标当前所在的屏幕（兼容外接显示器、多屏布局）
+    private func currentTargetScreen() -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens.first
     }
 
     private func ensurePanel() {
