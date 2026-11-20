@@ -76,22 +76,28 @@ struct NoteEditorView: NSViewRepresentable {
             .foregroundColor: ink
         ]
         
-        // 纸色与墨色属性强制同步
+        // 纸色与墨色输入属性同步
         textView.font = font
         textView.textColor = ink
         textView.typingAttributes = typingAttrs
         textView.insertionPointColor = paper.nsStrip(isDark)
         textView.placeholderColor = ink.withAlphaComponent(0.42)
         
-        // 文字同步与字符属性刷新
+        // 关键防吞字防护：若输入法正在组合输入（拼音/日文等 markedText），绝不重写文本或打断 markedText！
+        if textView.hasMarkedText() {
+            return
+        }
+
+        // 仅当外部传入的文本确实不同于当前 textView.string 时才同步
+        // 彻底根除由于打字回调触发的 re-render 反复刷写 textStorage 导致的打字吞字问题！
         if textView.string != text {
             let selectedRanges = textView.selectedRanges
             textView.string = text
             textView.selectedRanges = selectedRanges
-        }
-        
-        if let storage = textView.textStorage, storage.length > 0 {
-            storage.addAttributes(typingAttrs, range: NSRange(location: 0, length: storage.length))
+            
+            if let storage = textView.textStorage, storage.length > 0 {
+                storage.addAttributes(typingAttrs, range: NSRange(location: 0, length: storage.length))
+            }
         }
     }
 

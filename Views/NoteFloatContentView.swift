@@ -3,6 +3,7 @@ import SwiftUI
 /// 桌面灵动便签内部视图（便签 2.0 升级版）：
 /// - 原生高对比度排版，彻底解决背景衬托下文字看不清的问题
 /// - 原生 NSTextView 编辑器：待办回车自动续行、单击方框勾选、⌘T 快捷插入
+/// - 本地状态缓冲与防抖落盘：彻底消灭打字吞字与输入法（拼音等）中断问题
 /// - 8 色精美和风 / 现代高级纸色，深色/浅色模式完美适配
 /// - 快捷顶栏：色盘切换、标题编辑、置顶图钉、挂到晾衣绳、贴边收纳、新建便签
 /// - 底部精细化状态条：待办完成度胶囊、字数统计、修改时间
@@ -16,6 +17,11 @@ struct NoteFloatContentView: View {
     @State private var isHovered = false
     @State private var showColorPicker = false
     @State private var isEditingTitle = false
+    
+    // MARK: - 本地文本缓冲与防抖（防吞字核心机制）
+    @State private var bodyText: String = ""
+    @State private var isLoaded: Bool = false
+    @State private var debounceTask: Task<Void, Never>?
     
     private var note: Note? {
         store.notes.first(where: { $0.id == noteID })
@@ -93,6 +99,7 @@ struct NoteFloatContentView: View {
                     
                     // 挂到顶栏晾衣绳
                     Button(action: {
+                        flushSave()
                         hangOnClothesline(note: currentNote)
                     }) {
                         Image(systemName: currentNote.isPegged ? "arrow.up.to.line.compact" : "hanger")
@@ -135,6 +142,7 @@ struct NoteFloatContentView: View {
                     
                     // 新建便利贴（自动轮换丰富彩色和纸）
                     Button(action: {
+                        flushSave()
                         NoteFloatManager.shared.createAndFloat()
                     }) {
                         Image(systemName: "plus")
@@ -149,6 +157,7 @@ struct NoteFloatContentView: View {
                     
                     // 关闭/收起便利贴
                     Button(action: {
+                        flushSave()
                         NoteFloatManager.shared.close(noteID: noteID)
                     }) {
                         Image(systemName: "xmark")
@@ -198,30 +207,26 @@ struct NoteFloatContentView: View {
                 Divider()
                     .opacity(0.15)
                 
-                // MARK: - 正文原生高效编辑器（彻底杜绝文字模糊与对比度弱的问题）
+                // MARK: - 正文原生高效编辑器（绑定本地 bodyText，彻底杜绝输入法被反复中断导致的吞字问题）
                 NoteEditorView(
-                    text: Binding(
-                        get: { currentNote.body },
-                        set: {
-                            guard NoteStore.fitsBodyLimit($0) else { return }
-                            var updated = currentNote
-                            updated.body = $0
-                            store.update(updated)
-                        }
-                    ),
+                    text: $bodyText,
                     paper: paper,
                     isDark: isDark
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onChange(of: bodyText) { newText in
+                    guard isLoaded else { return }
+                    scheduleDebounceSave(newText)
+                }
                 
                 Divider()
                     .opacity(0.15)
                 
                 // MARK: - 底部状态与待办统计条
                 HStack(spacing: 8) {
-                    if currentNote.hasTodos {
-                        let stats = currentNote.todoStats
-                        let allDone = stats.done == stats.total && stats.total > 0
+                    let stats = Note.todoStats(of: bodyText)
+                    if stats.total > 0 {
+                        let allDone = stats.done == stats.total
                         HStack(spacing: 4) {
                             Image(systemName: allDone ? "checkmark.circle.fill" : "checklist")
                                 .font(.system(size: 9))
@@ -241,12 +246,13 @@ struct NoteFloatContentView: View {
                     
                     Spacer()
                     
-                    Text("\(currentNote.body.count) 字")
+                    Text("\(bodyText.count) 字")
                         .font(.system(size: 9))
                         .foregroundColor(paper.ink(isDark).opacity(0.55))
                     
                     // 移至废纸篓
                     Button(action: {
+                        flushSave()
                         store.delete(currentNote.id)
                         NoteFloatManager.shared.close(noteID: noteID)
                     }) {
@@ -294,8 +300,50 @@ struct NoteFloatContentView: View {
             .onHover { h in
                 isHovered = h
             }
+            .onAppear {
+                if let n = note {
+                    bodyText = n.body
+                    isLoaded = true
+                }
+            }
+            .onChange(of: store.notes) { _ in
+                // 若外部修改了本条便签内容（且当前本窗口无未完成的输入防抖任务），同步外部最新正文
+                if let n = note, debounceTask == nil, n.body != bodyText {
+                    bodyText = n.body
+                }
+            }
+            .onDisappear {
+                flushSave()
+            }
         } else {
             EmptyView()
+        }
+    }
+    
+    // MARK: - 防抖与落盘控制
+    
+    private func scheduleDebounceSave(_ text: String) {
+        guard NoteStore.fitsBodyLimit(text) else { return }
+        debounceTask?.cancel()
+        debounceTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            debounceTask = nil
+            guard var current = self.note else { return }
+            if current.body != text {
+                current.body = text
+                store.update(current)
+            }
+        }
+    }
+
+    private func flushSave() {
+        debounceTask?.cancel()
+        debounceTask = nil
+        guard var current = self.note else { return }
+        if current.body != bodyText {
+            current.body = bodyText
+            store.update(current)
         }
     }
     
@@ -312,15 +360,14 @@ struct NoteFloatContentView: View {
     }
     
     private func insertTodoItem() {
-        guard var current = note else { return }
-        if current.body.isEmpty {
-            current.body = "- [ ] "
-        } else if current.body.hasSuffix("\n") {
-            current.body += "- [ ] "
+        if bodyText.isEmpty {
+            bodyText = "- [ ] "
+        } else if bodyText.hasSuffix("\n") {
+            bodyText += "- [ ] "
         } else {
-            current.body += "\n- [ ] "
+            bodyText += "\n- [ ] "
         }
-        store.update(current)
+        flushSave()
     }
     
     private func formatModifiedDate(_ date: Date) -> String {

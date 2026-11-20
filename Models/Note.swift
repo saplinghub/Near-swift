@@ -175,11 +175,11 @@ struct Note: Identifiable, Codable, Equatable {
     
     // MARK: - 待办清单统计
     
-    /// 统计便签中的待办完成数量
-    var todoStats: (done: Int, total: Int) {
+    /// 静态计算文本中的待办完成统计
+    static func todoStats(of text: String) -> (done: Int, total: Int) {
         var done = 0
         var total = 0
-        for line in body.components(separatedBy: "\n") {
+        for line in text.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("- [x] ") || trimmed.hasPrefix("- [X] ") || trimmed.hasPrefix("☑ ") || trimmed.hasPrefix("✓ ") {
                 done += 1
@@ -189,6 +189,11 @@ struct Note: Identifiable, Codable, Equatable {
             }
         }
         return (done, total)
+    }
+
+    /// 统计便签中的待办完成数量
+    var todoStats: (done: Int, total: Int) {
+        Self.todoStats(of: body)
     }
     
     var hasTodos: Bool {

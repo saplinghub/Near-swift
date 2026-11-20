@@ -38,7 +38,11 @@ struct NotesView: View {
         .onAppear { selectFirstIfNeeded() }
         .onChange(of: scope) { _ in
             selectedID = nil
+            draft = NoteDraft.empty
             selectFirstIfNeeded()
+        }
+        .onChange(of: store.notes) { _ in
+            syncWithStore()
         }
     }
 
@@ -115,6 +119,7 @@ struct NotesView: View {
                 Button("清空最近删除") {
                     store.emptyTrash()
                     selectedID = nil
+                    draft = NoteDraft.empty
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 11))
@@ -197,13 +202,20 @@ struct NotesView: View {
                 Button(note.isPinned ? "取消固定" : "固定") { store.togglePin(note.id) }
                 Button(note.isArchived ? "取消归档" : "归档") {
                     store.toggleArchive(note.id)
-                    if selectedID == note.id { selectedID = nil; selectFirstIfNeeded() }
+                    if selectedID == note.id {
+                        selectedID = nil
+                        draft = NoteDraft.empty
+                        selectFirstIfNeeded()
+                    }
                 }
                 Divider()
                 Button("删除", role: .destructive) {
                     store.delete(note.id)
-                    selectedID = nil
-                    selectFirstIfNeeded()
+                    if selectedID == note.id {
+                        selectedID = nil
+                        draft = NoteDraft.empty
+                        selectFirstIfNeeded()
+                    }
                 }
             }
         }
@@ -404,11 +416,50 @@ struct NotesView: View {
         }
     }
 
-    // MARK: - 行为
+    // MARK: - 行为与跨窗口数据同步
+
+    /// 与 store 同步当前选中状态：
+    /// 无论便签是在大窗口中被操作，还是在外部浮窗中被删除/修改，均能实时响应与清空
+    private func syncWithStore() {
+        guard let currentID = selectedID else {
+            selectFirstIfNeeded()
+            return
+        }
+        
+        // 1. 检查当前选中的便签是否依然在当前的分区列表 (list) 中
+        if let matchingNote = list.first(where: { $0.id == currentID }) {
+            // 如果便签在外部（如浮窗中）被修改，同步外部最新纸色或内容
+            if matchingNote.modifiedAt > draft.modifiedAt {
+                draft = NoteDraft(matchingNote)
+            } else if matchingNote.color != draft.color || matchingNote.isPinned != draft.isPinned {
+                draft.color = matchingNote.color
+                draft.isPinned = matchingNote.isPinned
+            }
+        } else {
+            // 2. 当前选中的便签已在外部被删除或移出当前分区：
+            // 立即切换至列表中下一条可用便签；若列表为空则彻底清空右侧编辑区！
+            if let first = list.first {
+                select(first)
+            } else {
+                selectedID = nil
+                draft = NoteDraft.empty
+            }
+        }
+    }
 
     private func selectFirstIfNeeded() {
-        guard selectedID == nil, scope != .trash else { return }
-        if let first = list.first { select(first) }
+        guard scope != .trash else {
+            if let first = list.first, selectedID == nil {
+                selectedID = first.id
+            }
+            return
+        }
+        if let first = list.first {
+            select(first)
+        } else {
+            selectedID = nil
+            draft = NoteDraft.empty
+        }
     }
 
     private func select(_ note: Note) {
