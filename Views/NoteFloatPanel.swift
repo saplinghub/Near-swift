@@ -41,17 +41,11 @@ class NoteFloatPanel: NSPanel {
            w >= 220 && h >= 180 {
             rect = NSRect(x: x, y: y, width: w, height: h)
             if !screen.intersects(rect) {
-                rect.origin.x = screen.maxX - defaultWidth - 28
-                rect.origin.y = screen.maxY - defaultHeight - 60
+                rect = NoteFloatManager.shared.nextAvailableCascadeFrame(defaultSize: NSSize(width: defaultWidth, height: defaultHeight))
             }
         } else {
-            // 默认优雅靠向屏幕右侧展示
-            rect = NSRect(
-                x: screen.maxX - defaultWidth - 28,
-                y: screen.maxY - defaultHeight - 60,
-                width: defaultWidth,
-                height: defaultHeight
-            )
+            // 采用多便签自动向下阶梯防重叠布局
+            rect = NoteFloatManager.shared.nextAvailableCascadeFrame(defaultSize: NSSize(width: defaultWidth, height: defaultHeight))
         }
         
         super.init(
@@ -124,15 +118,20 @@ class NoteFloatPanel: NSPanel {
         untuckedX = self.frame.origin.x
         state.isTucked = true
         
+        // 自动计算独立不重叠的贴边 Y 插槽
+        let targetY = NoteFloatManager.shared.allocateTuckedSlotY(for: self)
+        
+        // 3D 歇靠卡片停靠宽度（屏幕内露出 76pt 立体预览折页）
+        let tuckedVisibleWidth: CGFloat = 76
         let targetFrame = NSRect(
-            x: visible.maxX - 22,
-            y: self.frame.origin.y,
+            x: visible.maxX - tuckedVisibleWidth,
+            y: targetY,
             width: self.frame.width,
             height: self.frame.height
         )
         
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.26
+            ctx.duration = 0.28
             ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             self.animator().setFrame(targetFrame, display: true)
         }
@@ -169,18 +168,19 @@ class NoteFloatPanel: NSPanel {
     private func expandTucked() {
         guard state.isTucked && state.isTuckedCollapsed else { return }
         state.isTuckedCollapsed = false
+        self.orderFront(nil) // 展开时浮于顶层，避免被其他贴边卡片遮挡
         
         let screen = self.screen ?? NSScreen.main ?? NSScreen.screens.first!
         let visible = screen.visibleFrame
         let targetFrame = NSRect(
-            x: visible.maxX - self.frame.width - 8,
+            x: visible.maxX - self.frame.width - 12,
             y: self.frame.origin.y,
             width: self.frame.width,
             height: self.frame.height
         )
         
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.22
+            ctx.duration = 0.24
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             self.animator().setFrame(targetFrame, display: true)
         }
@@ -192,15 +192,16 @@ class NoteFloatPanel: NSPanel {
         
         let screen = self.screen ?? NSScreen.main ?? NSScreen.screens.first!
         let visible = screen.visibleFrame
+        let tuckedVisibleWidth: CGFloat = 76
         let targetFrame = NSRect(
-            x: visible.maxX - 22,
+            x: visible.maxX - tuckedVisibleWidth,
             y: self.frame.origin.y,
             width: self.frame.width,
             height: self.frame.height
         )
         
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.24
+            ctx.duration = 0.26
             ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             self.animator().setFrame(targetFrame, display: true)
         }

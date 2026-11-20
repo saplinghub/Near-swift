@@ -7,8 +7,8 @@ struct BottomTabBar: View {
     let tabs: [(icon: String, name: String)] = [
         ("list.bullet.rectangle", "事件"),
         ("calendar", "日历"),
-        ("cpu", "系统"),
-        ("person.crop.circle", "我的")
+        ("note.text", "便签"),
+        ("cpu", "系统")
     ]
     
     var body: some View {

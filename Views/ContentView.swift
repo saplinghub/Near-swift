@@ -50,55 +50,17 @@ struct ContentView: View {
                          }
                          .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
                     } else if selectedBottomTab == 2 {
-                         // Tab 2: System View
+                         // Tab 2: Notes View (随行文书)
                          VStack(spacing: 0) {
-                             PageHeader(title: "系统", showingSettingsSheet: $showingSettingsView)
-                             SystemView()
+                             PageHeader(title: "便签", showingSettingsSheet: $showingSettingsView)
+                             NotesTabContentView()
                          }
                          .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
                     } else if selectedBottomTab == 3 {
-                         // Tab 3: Mine/Settings Placeholder
+                         // Tab 3: System View
                          VStack(spacing: 0) {
-                             PageHeader(title: "我的", showingSettingsSheet: $showingSettingsView)
-
-                             VStack(spacing: 16) {
-                                 Image(systemName: "person.crop.circle")
-                                    .font(.system(size: 50))
-                                    .foregroundColor(.nearPrimary.opacity(0.3))
-                                 Text("个人中心")
-                                    .foregroundColor(.secondary)
-
-                                 // 便签（NoteFeature.isEnabled 关着时不显示）
-                                 if NoteFeature.isEnabled {
-                                 Button {
-                                     StatusBarManager.shared?.showNotes()
-                                 } label: {
-                                     HStack(spacing: 8) {
-                                         Image(systemName: "note.text")
-                                         Text("便签")
-                                         Spacer()
-                                         Image(systemName: "chevron.right")
-                                             .font(.system(size: 11))
-                                             .foregroundColor(.nearTextSecondary)
-                                     }
-                                     .font(.system(size: 14, weight: .medium))
-                                     .foregroundColor(.nearTextPrimary)
-                                     .padding(.horizontal, 16)
-                                     .frame(width: 220, height: 44)
-                                     .background(Color.white)
-                                     .cornerRadius(12)
-                                     .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
-                                 }
-                                 .buttonStyle(.plain)
-                                 }
-
-                                 Button("打开设置") {
-                                     withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
-                                         showingSettingsView = true
-                                     }
-                                 }
-                             }
-                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                             PageHeader(title: "系统", showingSettingsSheet: $showingSettingsView)
+                             SystemView()
                          }
                          .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
                     }
