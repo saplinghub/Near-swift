@@ -63,9 +63,30 @@ final class NearDatabase {
         );
         """
         
+        let createNotesTable = """
+        CREATE TABLE IF NOT EXISTS notes (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            color INTEGER DEFAULT 0,
+            is_pinned INTEGER DEFAULT 0,
+            is_archived INTEGER DEFAULT 0,
+            is_floating INTEGER DEFAULT 0,
+            float_x REAL,
+            float_y REAL,
+            float_w REAL,
+            float_h REAL,
+            order_index REAL DEFAULT 0,
+            created_at REAL NOT NULL,
+            modified_at REAL NOT NULL,
+            deleted_at REAL
+        );
+        """
+        
         dbQueue.sync {
-            sqlite3_exec(db, createDropTable, nil, nil, nil)
-            sqlite3_exec(db, createClipboardTable, nil, nil, nil)
+            _ = sqlite3_exec(db, createDropTable, nil, nil, nil)
+            _ = sqlite3_exec(db, createClipboardTable, nil, nil, nil)
+            _ = sqlite3_exec(db, createNotesTable, nil, nil, nil)
         }
     }
     
@@ -274,6 +295,127 @@ final class NearDatabase {
     
     func clearUnpinnedClipboard() {
         let sql = "DELETE FROM clipboard_items WHERE is_pinned = 0;"
+        dbQueue.sync {
+            _ = sqlite3_exec(db, sql, nil, nil, nil)
+        }
+    }
+    
+    // MARK: - Notes Operations
+    
+    func saveNote(_ note: Note) {
+        let sql = """
+        INSERT OR REPLACE INTO notes (
+            id, title, body, color, is_pinned, is_archived, is_floating,
+            float_x, float_y, float_w, float_h, order_index,
+            created_at, modified_at, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """
+        dbQueue.sync {
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+                sqlite3_bind_text(stmt, 1, note.id.uuidString, -1, SQLITE_TRANSIENT)
+                sqlite3_bind_text(stmt, 2, note.title, -1, SQLITE_TRANSIENT)
+                sqlite3_bind_text(stmt, 3, note.body, -1, SQLITE_TRANSIENT)
+                sqlite3_bind_int(stmt, 4, Int32(note.color))
+                sqlite3_bind_int(stmt, 5, note.isPinned ? 1 : 0)
+                sqlite3_bind_int(stmt, 6, note.isArchived ? 1 : 0)
+                sqlite3_bind_int(stmt, 7, note.isFloating ? 1 : 0)
+                
+                if let x = note.floatFrameX { sqlite3_bind_double(stmt, 8, x) } else { sqlite3_bind_null(stmt, 8) }
+                if let y = note.floatFrameY { sqlite3_bind_double(stmt, 9, y) } else { sqlite3_bind_null(stmt, 9) }
+                if let w = note.floatFrameW { sqlite3_bind_double(stmt, 10, w) } else { sqlite3_bind_null(stmt, 10) }
+                if let h = note.floatFrameH { sqlite3_bind_double(stmt, 11, h) } else { sqlite3_bind_null(stmt, 11) }
+                
+                sqlite3_bind_double(stmt, 12, note.order)
+                sqlite3_bind_double(stmt, 13, note.createdAt.timeIntervalSince1970)
+                sqlite3_bind_double(stmt, 14, note.modifiedAt.timeIntervalSince1970)
+                
+                if let del = note.deletedAt {
+                    sqlite3_bind_double(stmt, 15, del.timeIntervalSince1970)
+                } else {
+                    sqlite3_bind_null(stmt, 15)
+                }
+                
+                sqlite3_step(stmt)
+            }
+            sqlite3_finalize(stmt)
+        }
+    }
+    
+    func loadNotes() -> [Note] {
+        let sql = """
+        SELECT id, title, body, color, is_pinned, is_archived, is_floating,
+               float_x, float_y, float_w, float_h, order_index,
+               created_at, modified_at, deleted_at
+        FROM notes;
+        """
+        var items: [Note] = []
+        dbQueue.sync {
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    let idStr = String(cString: sqlite3_column_text(stmt, 0))
+                    let id = UUID(uuidString: idStr) ?? UUID()
+                    let title = String(cString: sqlite3_column_text(stmt, 1))
+                    let body = String(cString: sqlite3_column_text(stmt, 2))
+                    let color = Int(sqlite3_column_int(stmt, 3))
+                    let isPinned = sqlite3_column_int(stmt, 4) == 1
+                    let isArchived = sqlite3_column_int(stmt, 5) == 1
+                    let isFloating = sqlite3_column_int(stmt, 6) == 1
+                    
+                    let floatX = sqlite3_column_type(stmt, 7) != SQLITE_NULL ? sqlite3_column_double(stmt, 7) : nil
+                    let floatY = sqlite3_column_type(stmt, 8) != SQLITE_NULL ? sqlite3_column_double(stmt, 8) : nil
+                    let floatW = sqlite3_column_type(stmt, 9) != SQLITE_NULL ? sqlite3_column_double(stmt, 9) : nil
+                    let floatH = sqlite3_column_type(stmt, 10) != SQLITE_NULL ? sqlite3_column_double(stmt, 10) : nil
+                    
+                    let order = sqlite3_column_double(stmt, 11)
+                    let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 12))
+                    let modifiedAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 13))
+                    
+                    var deletedAt: Date? = nil
+                    if sqlite3_column_type(stmt, 14) != SQLITE_NULL {
+                        deletedAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 14))
+                    }
+                    
+                    let note = Note(
+                        id: id,
+                        title: title,
+                        body: body,
+                        color: color,
+                        createdAt: createdAt,
+                        modifiedAt: modifiedAt,
+                        isArchived: isArchived,
+                        isPinned: isPinned,
+                        order: order,
+                        deletedAt: deletedAt,
+                        isFloating: isFloating,
+                        floatFrameX: floatX,
+                        floatFrameY: floatY,
+                        floatFrameW: floatW,
+                        floatFrameH: floatH
+                    )
+                    items.append(note)
+                }
+            }
+            sqlite3_finalize(stmt)
+        }
+        return items
+    }
+    
+    func eraseNote(id: UUID) {
+        let sql = "DELETE FROM notes WHERE id = ?;"
+        dbQueue.sync {
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+                sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
+                sqlite3_step(stmt)
+            }
+            sqlite3_finalize(stmt)
+        }
+    }
+    
+    func emptyTrashNotes() {
+        let sql = "DELETE FROM notes WHERE deleted_at IS NOT NULL;"
         dbQueue.sync {
             _ = sqlite3_exec(db, sql, nil, nil, nil)
         }

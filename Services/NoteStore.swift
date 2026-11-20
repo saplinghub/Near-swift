@@ -97,14 +97,21 @@ final class NoteStore: ObservableObject {
     // MARK: - 增删改
 
     /// 新建一条并返回它（已写进内存，落盘走合并）
-    func create(color: Int = 0) -> Note {
-        // 已有空白便签就复用它，不要越攒越多
-        if let blank = notes.first(where: { $0.isBlank && $0.isActive }) {
+    @discardableResult
+    func create(title: String = "", body: String = "", color: Int = 0) -> Note {
+        // 如果没有传入内容，且已有空白便签，就复用它
+        if title.isEmpty && body.isEmpty, let blank = notes.first(where: { $0.isBlank && $0.isActive }) {
             return blank
         }
-        let note = Note(color: color, order: nextOrder())
-        notes.append(note)
+        let note = Note(
+            title: title,
+            body: body,
+            color: color,
+            order: nextOrder()
+        )
+        notes.insert(note, at: 0)
         seedlings[note.id] = Date()
+        NearDatabase.shared.saveNote(note)
         markDirty()
         return note
     }
@@ -126,25 +133,46 @@ final class NoteStore: ObservableObject {
         notes[index] = updated
         // 写了字就不再是「刚建的空壳」，别再当成空白丢掉
         if !updated.isBlank { seedlings[updated.id] = nil }
+        NearDatabase.shared.saveNote(updated)
         markDirty()
     }
 
     func togglePin(_ id: UUID) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
         notes[index].isPinned.toggle()
+        NearDatabase.shared.saveNote(notes[index])
         saveNow()
     }
 
     func toggleArchive(_ id: UUID) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
         notes[index].isArchived.toggle()
+        NearDatabase.shared.saveNote(notes[index])
         saveNow()
+    }
+
+    func toggleFloating(_ id: UUID) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[index].isFloating.toggle()
+        NearDatabase.shared.saveNote(notes[index])
+        saveNow()
+    }
+
+    func updateFloatFrame(id: UUID, frame: NSRect) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[index].floatFrameX = frame.origin.x
+        notes[index].floatFrameY = frame.origin.y
+        notes[index].floatFrameW = frame.size.width
+        notes[index].floatFrameH = frame.size.height
+        NearDatabase.shared.saveNote(notes[index])
+        markDirty()
     }
 
     func setColor(_ color: Int, for id: UUID) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
         notes[index].color = Note.clamped(color: color)
         notes[index].modifiedAt = Date()
+        NearDatabase.shared.saveNote(notes[index])
         saveNow()
     }
 
@@ -152,6 +180,8 @@ final class NoteStore: ObservableObject {
     func delete(_ id: UUID) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
         notes[index].deletedAt = Date()
+        notes[index].isFloating = false
+        NearDatabase.shared.saveNote(notes[index])
         saveNow()
     }
 
@@ -159,18 +189,21 @@ final class NoteStore: ObservableObject {
     func restore(_ id: UUID) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
         notes[index].deletedAt = nil
+        NearDatabase.shared.saveNote(notes[index])
         saveNow()
     }
 
     /// 永久删除
     func erase(_ id: UUID) {
         notes.removeAll { $0.id == id }
+        NearDatabase.shared.eraseNote(id: id)
         saveNow()
     }
 
     /// 清空「最近删除」
     func emptyTrash() {
         notes.removeAll { $0.deletedAt != nil }
+        NearDatabase.shared.emptyTrashNotes()
         saveNow()
     }
 
@@ -193,11 +226,21 @@ final class NoteStore: ObservableObject {
     }
 
     private func load() {
+        // 1. 优先从 SQLite 数据库加载
+        let dbNotes = NearDatabase.shared.loadNotes()
+        if !dbNotes.isEmpty {
+            self.notes = dbNotes
+            return
+        }
+        
+        // 2. 数据库为空时，尝试从旧 JSON 迁移历史便签
         guard let data = try? Data(contentsOf: dataFile) else { return }
         do {
             notes = try JSONDecoder().decode([Note].self, from: data)
+            for note in notes {
+                NearDatabase.shared.saveNote(note)
+            }
         } catch {
-            // 读不出来就当没有：不覆盖那份文件，留着用户自己救
             LogManager.shared.append("[NOTES] 便签文件读取失败: \(error.localizedDescription)")
             notes = []
         }
@@ -254,6 +297,12 @@ final class NoteStore: ObservableObject {
         seedlings = seedlings.filter { id, _ in notes.contains { $0.id == id } }
 
         guard isDirty || !FileManager.default.fileExists(atPath: dataFile.path) else { return }
+        
+        // 同步至 SQLite 数据库
+        for note in notes {
+            NearDatabase.shared.saveNote(note)
+        }
+        
         do {
             let data = try JSONEncoder().encode(notes)
             // 先写临时文件再替换：写到一半断电也不会把好数据毁了

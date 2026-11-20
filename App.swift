@@ -61,9 +61,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // 便签仓库启动时就初始化：一是让示例便签和数据尽早落盘，
-        // 二是「最近删除」的到期清理要在开机时跑一次（不是等到用户点开才清）
+        // 二是「最近删除」的到期清理要在开机时跑一次（不是等到用户点开才清），
+        // 三是恢复用户上次置于桌面上的灵动便利贴
         if NoteFeature.isEnabled {
             _ = NoteStore.shared
+            NoteFloatManager.shared.restoreFloatingNotes()
         }
 
         Logger.shared.log("=== App Launch Completed ===")

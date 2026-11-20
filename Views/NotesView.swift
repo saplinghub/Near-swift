@@ -153,6 +153,11 @@ struct NotesView: View {
                                 .font(.system(size: 8))
                                 .foregroundColor(.nearPrimary)
                         }
+                        if note.isFloating {
+                            Image(systemName: "macwindow")
+                                .font(.system(size: 8))
+                                .foregroundColor(.orange)
+                        }
                         Text(note.displayTitle)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(.nearTextPrimary)
@@ -182,6 +187,13 @@ struct NotesView: View {
                 Button("放回") { store.restore(note.id); selectFirstIfNeeded() }
                 Button("永久删除", role: .destructive) { store.erase(note.id); selectFirstIfNeeded() }
             } else {
+                Button(note.isFloating ? "收起桌面便利贴" : "在桌面上浮动显示") {
+                    if note.isFloating {
+                        NoteFloatManager.shared.close(noteID: note.id)
+                    } else {
+                        NoteFloatManager.shared.open(noteID: note.id)
+                    }
+                }
                 Button(note.isPinned ? "取消固定" : "固定") { store.togglePin(note.id) }
                 Button(note.isArchived ? "取消归档" : "归档") {
                     store.toggleArchive(note.id)
@@ -232,6 +244,30 @@ struct NotesView: View {
                     .cornerRadius(5)
 
                 Spacer()
+                
+                if let id = draft.id {
+                    let isFloat = store.notes.first(where: { $0.id == id })?.isFloating ?? false
+                    Button(action: {
+                        if isFloat {
+                            NoteFloatManager.shared.close(noteID: id)
+                        } else {
+                            NoteFloatManager.shared.open(noteID: id)
+                        }
+                    }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: isFloat ? "macwindow.badge.plus" : "macwindow")
+                            Text(isFloat ? "收起浮动" : "浮在桌面")
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(isFloat ? .orange : .nearTextSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.white.opacity(0.8))
+                        .cornerRadius(5)
+                    }
+                    .buttonStyle(.plain)
+                    .help(isFloat ? "收起桌面独立便利贴" : "在桌面上作为独立便利贴展开")
+                }
 
                 // 纸色圆点
                 HStack(spacing: 5) {
@@ -365,7 +401,7 @@ struct NotesView: View {
     private func commit() {
         guard let id = draft.id else { return }
         guard NoteStore.fitsBodyLimit(draft.body) else { return }
-        var note = Note(
+        let note = Note(
             id: id,
             title: draft.title,
             body: draft.body,

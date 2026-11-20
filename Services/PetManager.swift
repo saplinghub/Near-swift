@@ -243,12 +243,6 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         petWindow.makeKeyAndOrderFront(nil)
         self.petWindow = petWindow
         self.bubbleWindow = bubbleWindow
-        // 便签胶囊贴在桌宠旁边（NoteFeature.isEnabled 关着时什么都不做）
-        if NoteFeature.isEnabled {
-            let initialFrame = petWindow.frame
-            Task { @MainActor in NoteCapsuleController.shared.follow(initialFrame) }
-        }
-        
         self.monitor = SystemMonitor() // 初始化监控
         self.intentMonitor = UserIntentMonitor.shared
         
@@ -967,12 +961,7 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         "奴才麻溜儿赶来御前侍驾~"
     ]
     
-    /// 桌宠挪了：便签胶囊跟着走（参考项目贴屏幕边缘，我们贴桌宠——用户把宠物放哪就是他的视线焦点）
     func windowDidMove(_ notification: Notification) {
-        guard NoteFeature.isEnabled,
-              let window = notification.object as? NSWindow, window === petWindow else { return }
-        let frame = window.frame
-        Task { @MainActor in NoteCapsuleController.shared.follow(frame) }
     }
 
     private func pushBackToVisible(window: NSWindow, visibleFrame: NSRect) {
@@ -1226,10 +1215,6 @@ class PetManager: NSObject, ObservableObject, NSWindowDelegate {
         ImageQuickLookPanel.shared.dismissPanel()
         bubbleWindow?.orderOut(nil)
         petWindow?.orderOut(nil)
-        // 便签胶囊跟着桌宠走：桌宠收了它也不该留在屏上
-        if NoteFeature.isEnabled {
-            Task { @MainActor in NoteCapsuleController.shared.hide() }
-        }
         petWindow = nil
         bubbleWindow = nil
         model.isVisible = false

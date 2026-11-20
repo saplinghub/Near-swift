@@ -37,6 +37,12 @@ struct Note: Identifiable, Codable, Equatable {
     var order: Double
     /// 非空 = 在「最近删除」里（什么时候删的）
     var deletedAt: Date?
+    /// 是否作为独立便签贴浮在桌面上
+    var isFloating: Bool
+    var floatFrameX: Double?
+    var floatFrameY: Double?
+    var floatFrameW: Double?
+    var floatFrameH: Double?
 
     init(
         id: UUID = UUID(),
@@ -48,7 +54,12 @@ struct Note: Identifiable, Codable, Equatable {
         isArchived: Bool = false,
         isPinned: Bool = false,
         order: Double = 0,
-        deletedAt: Date? = nil
+        deletedAt: Date? = nil,
+        isFloating: Bool = false,
+        floatFrameX: Double? = nil,
+        floatFrameY: Double? = nil,
+        floatFrameW: Double? = nil,
+        floatFrameH: Double? = nil
     ) {
         self.id = id
         self.title = Note.sanitized(title: title)
@@ -60,6 +71,11 @@ struct Note: Identifiable, Codable, Equatable {
         self.isPinned = isPinned
         self.order = order
         self.deletedAt = deletedAt
+        self.isFloating = isFloating
+        self.floatFrameX = floatFrameX
+        self.floatFrameY = floatFrameY
+        self.floatFrameW = floatFrameW
+        self.floatFrameH = floatFrameH
     }
 
     /// 没归档、没删：列表里列出的、能打开的
@@ -151,5 +167,27 @@ struct Note: Identifiable, Codable, Equatable {
 
     private static func clipped(_ text: String, to length: Int) -> String {
         text.count > length ? text.prefix(length) + "…" : text
+    }
+    
+    // MARK: - 待办清单统计
+    
+    /// 统计便签中的待办完成数量
+    var todoStats: (done: Int, total: Int) {
+        var done = 0
+        var total = 0
+        for line in body.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("- [x] ") || trimmed.hasPrefix("- [X] ") || trimmed.hasPrefix("☑ ") || trimmed.hasPrefix("✓ ") {
+                done += 1
+                total += 1
+            } else if trimmed.hasPrefix("- [ ] ") || trimmed.hasPrefix("☐ ") || trimmed.hasPrefix("□ ") {
+                total += 1
+            }
+        }
+        return (done, total)
+    }
+    
+    var hasTodos: Bool {
+        todoStats.total > 0
     }
 }

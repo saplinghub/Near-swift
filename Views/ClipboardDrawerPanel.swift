@@ -505,6 +505,24 @@ struct ClipboardDrawerContentView: View {
                         
                         Spacer()
                         
+                        Button(action: {
+                            NoteFloatManager.shared.createAndFloat()
+                            ClipboardDrawerPanel.shared.dismissDrawer()
+                        }) {
+                            HStack(spacing: 3) {
+                                Image(systemName: "plus")
+                                Text("新建便签")
+                            }
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.nearPrimary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.nearPrimary.opacity(0.12))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help("新建桌面灵动便利贴")
+                        
                         Text("Tab 切换")
                             .font(.system(size: 9))
                             .foregroundColor(.secondary.opacity(0.6))
@@ -730,6 +748,20 @@ struct DrawerItemRow: View {
                     }
                     .buttonStyle(.plain)
                     .help("快速预览 (Space)")
+                    
+                    // 一键转桌面便签
+                    Button(action: {
+                        let content = item.textContent ?? item.title
+                        NoteFloatManager.shared.createAndFloat(title: item.title, body: content)
+                        ClipboardDrawerPanel.shared.dismissDrawer()
+                    }) {
+                        Image(systemName: "note.text.badge.plus")
+                            .font(.system(size: 11))
+                            .foregroundColor(.orange)
+                            .padding(3)
+                    }
+                    .buttonStyle(.plain)
+                    .help("一键转为桌面便利贴")
                     
                     // 置顶切换（仅剪贴板条目）
                     if case .clipboard = item {

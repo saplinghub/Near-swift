@@ -76,7 +76,12 @@ class StatusBarManager: NSObject, NSWindowDelegate, NSMenuDelegate {
 
         // 便签（NoteFeature.isEnabled 关着时不显示）
         if NoteFeature.isEnabled {
-            let notesItem = NSMenuItem(title: "便签…", action: #selector(showNotes), keyEquivalent: "n")
+            let newNoteItem = NSMenuItem(title: "新建桌面便签", action: #selector(createFloatNote), keyEquivalent: "n")
+            newNoteItem.keyEquivalentModifierMask = [.command, .option]
+            newNoteItem.target = self
+            menu.addItem(newNoteItem)
+            
+            let notesItem = NSMenuItem(title: "全部便签…", action: #selector(showNotes), keyEquivalent: "n")
             notesItem.keyEquivalentModifierMask = [.command, .shift]
             notesItem.target = self
             menu.addItem(notesItem)
@@ -126,9 +131,14 @@ class StatusBarManager: NSObject, NSWindowDelegate, NSMenuDelegate {
     }
 
     /// 打开全部便签窗口（菜单栏「便签…」和主界面入口都走这里）
-    @objc func showNotes() {
+    @MainActor @objc func showNotes() {
         if isWindowVisible { hideWindow() }
         NotesWindowController.shared.show()
+    }
+    
+    /// 新建桌面独立便利贴
+    @MainActor @objc func createFloatNote() {
+        NoteFloatManager.shared.createAndFloat()
     }
     
     private func loadFanFrames() {
