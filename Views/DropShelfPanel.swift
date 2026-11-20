@@ -24,7 +24,7 @@ class DropShelfPanel: NSPanel {
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.isMovableByWindowBackground = false
         
-        let hostingView = NSHostingView(rootView: DropShelfContentView())
+        let hostingView = DropShelfHostingView(rootView: DropShelfContentView())
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
         self.contentView = hostingView
     }
@@ -286,6 +286,15 @@ struct ShelfCardRow: View {
         .onHover { h in
             isHovered = h
         }
+        .onTapGesture(count: 2) {
+            // 双击快速打开或访达定位
+            if let url = item.fileURL {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } else if let text = item.textContent {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+        }
         .onDrag {
             if let url = item.fileURL {
                 return NSItemProvider(object: url as NSURL)
@@ -301,5 +310,64 @@ struct ShelfCardRow: View {
         if diff < 60 { return "刚刚" }
         if diff < 3600 { return "\(diff / 60) 分钟前" }
         return "\(diff / 3600) 小时前"
+    }
+}
+
+/// 原生 AppKit 拖拽接收宿主（双重保障，支持直接拖入展开后的百宝托盘）
+class DropShelfHostingView<Content: View>: NSHostingView<Content> {
+    @MainActor required dynamic init(rootView: Content) {
+        super.init(rootView: rootView)
+        registerForDraggedTypes([
+            .fileURL,
+            NSPasteboard.PasteboardType("NSFilenamesPboardType"),
+            .string,
+            .tiff,
+            .png
+        ])
+    }
+    
+    @MainActor required dynamic init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+    
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        return .copy
+    }
+    
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        return .copy
+    }
+    
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let pboard = sender.draggingPasteboard
+        var urls: [URL] = []
+        
+        if let readUrls = pboard.readObjects(forClasses: [NSURL.self], options: [
+            NSPasteboard.ReadingOptionKey.urlReadingFileURLsOnly: true
+        ]) as? [URL], !readUrls.isEmpty {
+            urls = readUrls
+        } else if let readUrls = pboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL], !readUrls.isEmpty {
+            urls = readUrls.filter { $0.isFileURL }
+        }
+        
+        if urls.isEmpty, let fileList = pboard.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] {
+            urls = fileList.map { URL(fileURLWithPath: $0) }
+        }
+        
+        if !urls.isEmpty {
+            DispatchQueue.main.async {
+                DropStationManager.shared.storeFiles(urls: urls)
+            }
+            return true
+        }
+        
+        if let string = pboard.string(forType: .string), !string.isEmpty {
+            DispatchQueue.main.async {
+                DropStationManager.shared.storeText(string)
+            }
+            return true
+        }
+        
+        return false
     }
 }

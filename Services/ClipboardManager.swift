@@ -236,13 +236,14 @@ class ClipboardManager: ObservableObject {
             guard let index = self.history.firstIndex(where: { $0.id == id }) else { return }
             let item = self.history.remove(at: index)
             self.history.insert(item, at: 0)
-            self.saveHistory()
+            NearDatabase.shared.saveClipboardItem(item)
         }
     }
     
     private func appendItem(_ item: ClipboardHistoryItem) {
         DispatchQueue.main.async {
             self.history.insert(item, at: 0)
+            NearDatabase.shared.saveClipboardItem(item)
             // 限制最大历史记录数量为 50 条，防止无限膨胀
             if self.history.count > 50 {
                 let toRemove = self.history.suffix(from: 50)
@@ -250,11 +251,11 @@ class ClipboardManager: ObservableObject {
                     if let path = old.imageCachePath {
                         try? self.fileManager.removeItem(atPath: path)
                     }
+                    NearDatabase.shared.deleteClipboardItem(id: old.id)
                 }
                 let topIDs = Set(self.history.prefix(50).map { $0.id })
                 self.history = self.history.filter { $0.isPinned || topIDs.contains($0.id) }
             }
-            self.saveHistory()
         }
     }
     
@@ -265,14 +266,14 @@ class ClipboardManager: ObservableObject {
                 try? fileManager.removeItem(atPath: path)
             }
             history.remove(at: index)
-            saveHistory()
+            NearDatabase.shared.deleteClipboardItem(id: id)
         }
     }
     
     func togglePin(id: UUID) {
         if let index = history.firstIndex(where: { $0.id == id }) {
             history[index].isPinned.toggle()
-            saveHistory()
+            NearDatabase.shared.updateClipboardPin(id: id, isPinned: history[index].isPinned)
         }
     }
     
@@ -318,7 +319,7 @@ class ClipboardManager: ObservableObject {
             }
         }
         history.removeAll { !$0.isPinned }
-        saveHistory()
+        NearDatabase.shared.clearUnpinnedClipboard()
         NotificationManager.shared.post(NearNotification(
             message: "已为陛下清理未置顶的历史剪贴记录！",
             type: .system,
@@ -347,24 +348,32 @@ class ClipboardManager: ObservableObject {
         }
     }
     
-    private func saveHistory() {
-        guard let data = try? JSONEncoder().encode(history) else { return }
-        try? data.write(to: dataFile)
-    }
-    
     private func loadHistory() {
+        // 1. 优先从 SQLite 数据库加载
+        let dbItems = NearDatabase.shared.loadClipboardItems()
+        if !dbItems.isEmpty {
+            self.history = dbItems.filter { item in
+                if item.type == .image, let path = item.imageCachePath {
+                    return fileManager.fileExists(atPath: path)
+                }
+                return true
+            }
+            return
+        }
+        
+        // 2. 数据库为空时，尝试从旧 JSON 迁移历史
         guard let data = try? Data(contentsOf: dataFile),
               let loaded = try? JSONDecoder().decode([ClipboardHistoryItem].self, from: data) else { return }
         
-        // 校验图片文件是否存在
-        self.history = loaded.filter { item in
-            if item.type == .image {
-                if let path = item.imageCachePath {
-                    return fileManager.fileExists(atPath: path)
-                }
-                return false
+        let validItems = loaded.filter { item in
+            if item.type == .image, let path = item.imageCachePath {
+                return fileManager.fileExists(atPath: path)
             }
             return true
+        }
+        self.history = validItems
+        for item in validItems {
+            NearDatabase.shared.saveClipboardItem(item)
         }
     }
 }

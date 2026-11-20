@@ -67,7 +67,13 @@ class PetHostingView<Content: View>: NSHostingView<Content> {
     init(rootView: Content, window: PetWindow) {
         self.targetWindow = window
         super.init(rootView: rootView)
-        self.registerForDraggedTypes([.fileURL, .string, .tiff, .png])
+        self.registerForDraggedTypes([
+            .fileURL,
+            NSPasteboard.PasteboardType("NSFilenamesPboardType"),
+            .string,
+            .tiff,
+            .png
+        ])
     }
     
     @MainActor required dynamic init?(coder aDecoder: NSCoder) {
@@ -76,6 +82,13 @@ class PetHostingView<Content: View>: NSHostingView<Content> {
     
     @MainActor required dynamic init(rootView: Content) {
         super.init(rootView: rootView)
+        self.registerForDraggedTypes([
+            .fileURL,
+            NSPasteboard.PasteboardType("NSFilenamesPboardType"),
+            .string,
+            .tiff,
+            .png
+        ])
     }
     
     // MARK: - NSDraggingDestination
@@ -95,11 +108,43 @@ class PetHostingView<Content: View>: NSHostingView<Content> {
         return []
     }
     
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        // 关键：macOS 拖拽在更新移动时必须持续返回 .copy，否则系统会判定不允许放置并终止 drop
+        return .copy
+    }
+    
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        // 鼠标移出桌宠区域时，不自动关闭托盘，方便用户继续将文件放入托盘
+    }
+    
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let pboard = sender.draggingPasteboard
+        var urls: [URL] = []
         
-        // 1. 尝试接收文件
-        if let urls = pboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL], !urls.isEmpty {
+        // 1. 尝试读取 NSURL 文件（优先 fileURL）
+        if let readUrls = pboard.readObjects(forClasses: [NSURL.self], options: [
+            NSPasteboard.ReadingOptionKey.urlReadingFileURLsOnly: true
+        ]) as? [URL], !readUrls.isEmpty {
+            urls = readUrls
+        } else if let readUrls = pboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL], !readUrls.isEmpty {
+            urls = readUrls.filter { $0.isFileURL }
+        }
+        
+        // 2. 兼容历史/传统 NSFilenamesPboardType
+        if urls.isEmpty, let fileList = pboard.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] {
+            urls = fileList.map { URL(fileURLWithPath: $0) }
+        }
+        
+        // 3. 兼容字符串如果是 file:// 协议路径
+        if urls.isEmpty, let str = pboard.string(forType: .string) {
+            if str.hasPrefix("file://"), let u = URL(string: str) {
+                urls = [u]
+            } else if FileManager.default.fileExists(atPath: str) {
+                urls = [URL(fileURLWithPath: str)]
+            }
+        }
+        
+        if !urls.isEmpty {
             DispatchQueue.main.async { [weak self] in
                 DropStationManager.shared.storeFiles(urls: urls)
                 if let win = self?.targetWindow {
@@ -109,7 +154,7 @@ class PetHostingView<Content: View>: NSHostingView<Content> {
             return true
         }
         
-        // 2. 尝试接收文本
+        // 4. 尝试接收纯文本
         if let string = pboard.string(forType: .string), !string.isEmpty {
             DispatchQueue.main.async { [weak self] in
                 DropStationManager.shared.storeText(string)

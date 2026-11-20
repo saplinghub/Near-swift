@@ -21,18 +21,24 @@ struct DropStationItem: Identifiable, Codable {
     }
 }
 
-/// 全局临时中转站管理器
+/// 全局临时中转站管理器（采用 SQLite3 持久化，永不丢失文件与中转文书）
 class DropStationManager: ObservableObject {
     static let shared = DropStationManager()
     
     @Published var items: [DropStationItem] = []
     
-    private init() {}
+    private init() {
+        // 从 SQLite 数据库恢复中转站记录
+        self.items = NearDatabase.shared.loadDropItems()
+    }
     
     /// 暂存文件列表
     func storeFiles(urls: [URL]) {
         for url in urls {
-            // 若之前已存在同一路径，先移除旧项，实现以最新时间重新提升至首位
+            // 若之前已存在同一路径，先移除旧项
+            if let existing = items.first(where: { $0.fileURL?.standardizedFileURL == url.standardizedFileURL }) {
+                NearDatabase.shared.deleteDropItem(id: existing.id)
+            }
             items.removeAll { $0.fileURL?.standardizedFileURL == url.standardizedFileURL }
             
             let isImg = ["png", "jpg", "jpeg", "gif", "webp", "tiff", "heic"].contains(url.pathExtension.lowercased())
@@ -42,6 +48,7 @@ class DropStationManager: ObservableObject {
                 isImage: isImg,
                 addedAt: Date()
             )
+            NearDatabase.shared.saveDropItem(item)
             items.insert(item, at: 0)
         }
         
@@ -58,7 +65,10 @@ class DropStationManager: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         
-        // 若之前已有相同文本，移除旧项提升至首位
+        // 若之前已有相同文本，移除旧项
+        if let existing = items.first(where: { $0.textContent == trimmed }) {
+            NearDatabase.shared.deleteDropItem(id: existing.id)
+        }
         items.removeAll { $0.textContent == trimmed }
         
         let preview = trimmed.count > 20 ? String(trimmed.prefix(20)) + "..." : trimmed
@@ -68,6 +78,7 @@ class DropStationManager: ObservableObject {
             isImage: false,
             addedAt: Date()
         )
+        NearDatabase.shared.saveDropItem(item)
         items.insert(item, at: 0)
         
         NotificationManager.shared.post(NearNotification(
@@ -79,11 +90,13 @@ class DropStationManager: ObservableObject {
     
     /// 移除中转项
     func removeItem(id: UUID) {
+        NearDatabase.shared.deleteDropItem(id: id)
         items.removeAll { $0.id == id }
     }
     
     /// 清空中转站
     func clearAll() {
+        NearDatabase.shared.clearDropItems()
         items.removeAll()
         NotificationManager.shared.post(NearNotification(
             message: "启奏陛下，中转文卷已悉数清空销毁！",
